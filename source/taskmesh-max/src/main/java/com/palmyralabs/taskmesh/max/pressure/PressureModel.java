@@ -19,6 +19,11 @@ public interface PressureModel {
         return band.target();
     }
 
+    /** The latency the model steers to in this band under a usage mode (default: the mode does not change it). */
+    default double target(com.palmyralabs.taskmesh.api.PressureBand band, UsageModeDetector.Mode mode) {
+        return target(band);
+    }
+
     /** The last growth share the model used for the key, for diagnostics (default 0). */
     default double lastShare(String key) {
         return 0;

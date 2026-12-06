@@ -59,6 +59,11 @@ public final class LoadShareScore {
      * the block just closed last; {@code liveNodes} the cluster's live nodes (1 or less: this node alone).
      */
     public void update(List<UsageModeDetector.Block> recent, PressureBand band, int liveNodes) {
+        update(recent, band, liveNodes, false);
+    }
+
+    /** As {@link #update(List, PressureBand, int)}; {@code hold}: the observed l0 is not raised (in OVERCLOCK). */
+    public void update(List<UsageModeDetector.Block> recent, PressureBand band, int liveNodes, boolean hold) {
         double calibrated = band.l0();
         if (liveNodes > 1) {
             l0 = calibrated > 0 ? calibrated / liveNodes : Double.NaN;
@@ -70,7 +75,9 @@ public final class LoadShareScore {
             source = Source.CALIBRATED;
             return;
         }
-        observe(recent, band);
+        if (!hold) {
+            observe(recent, band);
+        }
         l0 = l0Observed > 0 ? l0Observed : Double.NaN;
         source = l0Observed > 0 ? Source.OBSERVED : Source.NONE;
     }

@@ -20,7 +20,8 @@ import com.palmyralabs.taskmesh.api.PressureBand;
  * Going up (to COURTESY, or OVERCLOCK back to NORMAL) uses {@code up}; stepping back (COURTESY to NORMAL, NORMAL to
  * OVERCLOCK) uses {@code down}, larger, so more evidence of calm is needed than of trouble. OVERCLOCK also needs
  * our documents per second at or above {@code fill} x l0 (we filled the room). Every statistic restarts when the mode
- * moves. Without l0: NORMAL, score NaN.
+ * moves. COURTESY also needs our documents per second below {@code fill} x l0 (2026-12-06): a block at or above it
+ * leaves the COURTESY statistic as it is. Without l0: NORMAL, score NaN.
  */
 final class ChangePointDetector implements UsageModeDetector {
 
@@ -84,7 +85,7 @@ final class ChangePointDetector implements UsageModeDetector {
         score = u;
         boolean full = block.docsPerSecond() >= s.fill() * share.l0();
         Mode next = mode;
-        if (mode != Mode.COURTESY) {
+        if (mode != Mode.COURTESY && !full) {
             toBusy = step(toBusy, llr(u, s.normal(), s.busy()));
             if (passed(toBusy, s.up())) {
                 next = Mode.COURTESY;

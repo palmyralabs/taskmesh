@@ -446,7 +446,7 @@ public final class PressureEngine implements AutoCloseable {
                     boolean node = c.scope == PressureSettings.Scope.NODE;
                     double lastShare = model.lastShare(c.modelKey());
                     out.add(new PressureSnapshot(c.channel, c.key, c.scope.name(),
-                            !node && heldSet.contains(c.key) ? "HELD" : c.state, band.low(), band.high(), model.target(band),
+                            !node && heldSet.contains(c.key) ? "HELD" : c.state, band.low(), band.high(), model.target(band, c.usage.mode()),
                             b == null ? Double.NaN : b.mean(), c.tracker.smoothed(now, validNanos(), floor(band)),
                             b == null ? 0 : b.failureShare(), b == null ? 0 : b.errors(), c.tracker.totalReadings(),
                             c.tracker.closedCount(), c.tracker.openReadings(),

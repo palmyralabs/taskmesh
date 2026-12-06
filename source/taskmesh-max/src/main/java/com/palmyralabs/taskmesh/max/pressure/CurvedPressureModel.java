@@ -261,11 +261,28 @@ public final class CurvedPressureModel implements PressureModel {
         return (band.low() + band.high()) / 2.0;
     }
 
+    /** OVERCLOCK lifts T (2026-12-06): the higher of 5% above T and halfway from T to D. */
+    static final double OVERCLOCK_LIFT = 0.05;
+
+    /**
+     * T by usage mode (2026-12-06): OVERCLOCK steers to the higher of {@code T x 1.05} and {@code T + (D - T) / 2},
+     * kept below D; every other mode to T. Never below T.
+     */
+    @Override
+    public double target(PressureBand band, UsageModeDetector.Mode mode) {
+        double t = target(band);
+        if (mode != UsageModeDetector.Mode.OVERCLOCK) {
+            return t;
+        }
+        double lifted = Math.max(t * (1 + OVERCLOCK_LIFT), t + (band.high() - t) / 2.0);
+        return Math.max(t, Math.min(lifted, band.high() - 1));
+    }
+
     @Override
     public int step(String key, PressureView v, int current) {
         State st = states.computeIfAbsent(key, k -> new State());
         synchronized (st) {
-            double t = target(v.band());
+            double t = target(v.band(), v.mode());
             double newest = v.newest();
             active.set(!Double.isNaN(newest) && newest >= v.band().low() ? s2 : s1);
             if (v.failing()) {
