@@ -51,7 +51,7 @@ class PartitionedLaneEngineTest {
     private static final String TYPE = "LANE";
     private static final int PARTITIONS = 3;
     private static final int PER_PARTITION = 30;
-    private static final int WORKERS = 8;
+    private static final int WORKERS = PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT + 2;
 
     @Autowired private TmTaskRepository taskRepository;
     @Autowired private TmInFlightRepository inFlightRepository;
@@ -84,6 +84,10 @@ class PartitionedLaneEngineTest {
             peak.computeIfAbsent(p, k -> new AtomicInteger()).accumulateAndGet(now, Math::max);
             peakTotal.accumulateAndGet(total.incrementAndGet(), Math::max);
             try {
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                while (running.get(p).get() < PartitionedLane.INITIAL_ALLOTMENT && System.nanoTime() < until) {
+                    Thread.sleep(2);
+                }
                 Thread.sleep(20);
             } finally {
                 running.get(p).decrementAndGet();
@@ -164,7 +168,8 @@ class PartitionedLaneEngineTest {
                 partition + " ran " + peak.get() + " at once, above its allotment of "
                         + PartitionedLane.INITIAL_ALLOTMENT));
         assertTrue(probe.peakTotal.get() <= PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT,
-                "8 workers, but the allotments add up to 6: " + probe.peakTotal.get());
+                WORKERS + " workers, but the allotments add up to " + PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT
+                        + ": " + probe.peakTotal.get());
         assertTrue(probe.peak.values().stream().allMatch(a -> a.get() == PartitionedLane.INITIAL_ALLOTMENT),
                 "each partition reached its allotment: " + probe.peak);
     }

@@ -200,6 +200,12 @@ final class PressureTracker {
         return blocks.peekLast();
     }
 
+    /** The newest {@code n} kept blocks (fewer while fewer are kept), oldest first. */
+    List<Block> newest(int n) {
+        List<Block> out = new ArrayList<>(blocks);
+        return out.subList(Math.max(0, out.size() - n), out.size());
+    }
+
     long lastReadingNanos() {
         return lastReadingNanos;
     }

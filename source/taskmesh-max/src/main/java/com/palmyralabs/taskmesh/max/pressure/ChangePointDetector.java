@@ -19,7 +19,7 @@ import com.palmyralabs.taskmesh.api.PressureBand;
  * </ul>
  * Going up (to COURTESY, or OVERCLOCK back to NORMAL) uses {@code up}; stepping back (COURTESY to NORMAL, NORMAL to
  * OVERCLOCK) uses {@code down}, larger, so more evidence of calm is needed than of trouble. OVERCLOCK also needs
- * our fetches in flight at or above {@code fill} x l0 (we filled the room). Every statistic restarts when the mode
+ * our documents per second at or above {@code fill} x l0 (we filled the room). Every statistic restarts when the mode
  * moves. Without l0: NORMAL, score NaN.
  */
 final class ChangePointDetector implements UsageModeDetector {
@@ -27,7 +27,7 @@ final class ChangePointDetector implements UsageModeDetector {
     public record Settings(boolean sr, double quiet, double normal, double busy, double sigma, double up, double down,
             double fill) {
 
-        /** Keys: q, n, b, sigma, up, down, fill (plus the load-share keys l0 and lat, read by the score). */
+        /** Keys: q, n, b, sigma, up, down, fill (plus the load-share key lat, read by the score). */
         public static Settings parse(String spec, boolean sr) {
             Map<String, String> kv = CurvedPressureModel.Settings.keys(spec);
             return new Settings(sr,
@@ -76,13 +76,13 @@ final class ChangePointDetector implements UsageModeDetector {
 
     @Override
     public Mode add(Block block, PressureBand band) {
-        double u = share.of(block.body(), block.inFlight(), band);
+        double u = share.of(block.body(), block.docsPerSecond(), band);
         if (Double.isNaN(u)) {
             score = Double.NaN;
             return mode;
         }
         score = u;
-        boolean full = block.inFlight() >= s.fill() * share.l0();
+        boolean full = block.docsPerSecond() >= s.fill() * share.l0();
         Mode next = mode;
         if (mode != Mode.COURTESY) {
             toBusy = step(toBusy, llr(u, s.normal(), s.busy()));
@@ -122,6 +122,14 @@ final class ChangePointDetector implements UsageModeDetector {
     @Override
     public Mode mode() {
         return mode;
+    }
+
+    /** Back to NORMAL with every statistic cleared (2026-12-06: when the score has no l0). */
+    @Override
+    public void reset() {
+        toBusy = fromBusy = toQuiet = fromQuiet = 0;
+        score = Double.NaN;
+        mode = Mode.NORMAL;
     }
 
     @Override

@@ -68,7 +68,6 @@ public final class PressureEngine implements AutoCloseable {
         long lastHeldNanos;
         boolean staleLowApplied;
         final UsageModeDetector usage;
-        long lastBlockNanos;
 
         Cell(int channel, String key, PressureSettings.Scope scope) {
             this.channel = channel;
@@ -85,7 +84,7 @@ public final class PressureEngine implements AutoCloseable {
         }
     }
 
-    private volatile java.util.function.ToDoubleFunction<String> inFlightScale;
+    private volatile java.util.function.IntSupplier liveNodes = () -> 1;
 
     public PressureEngine(PressureSettings settings, SteeredLane lane, PressureModel model, String nodeId) {
         this.settings = settings;
@@ -100,25 +99,33 @@ public final class PressureEngine implements AutoCloseable {
     }
 
     /**
-     * For the usage-mode detector: how many times this node's load the whole partition carries (e.g. the cluster's
-     * running tasks of the partition over this node's), so other nodes do not read as other users. Null or a
-     * non-positive answer: 1. Node-wide channels are not scaled.
+     * For the usage-mode detector (2026-12-06): the cluster's live nodes, e.g. from the node heartbeat. Null: 1. With
+     * more than one, a calibrated l0 is shared out and the observed one is not used.
      */
-    public void setInFlightScale(java.util.function.ToDoubleFunction<String> scale) {
-        this.inFlightScale = scale;
+    public void setLiveNodes(java.util.function.IntSupplier liveNodes) {
+        this.liveNodes = liveNodes == null ? () -> 1 : liveNodes;
     }
 
-    private double inFlightScale(Cell c) {
-        if (inFlightScale == null || c.scope != PressureSettings.Scope.PARTITION) {
-            return 1;
-        }
+    private int liveNodes() {
         try {
-            double f = inFlightScale.applyAsDouble(c.key);
-            return f > 0 && Double.isFinite(f) ? f : 1;
+            return Math.max(1, liveNodes.getAsInt());
         } catch (RuntimeException e) {
-            log.debug("in-flight scale failed for {}; using 1", c.key, e);
+            log.debug("live-node count failed; using 1", e);
             return 1;
         }
+    }
+
+    /** The newest blocks as the detector sees them, oldest first: documents per second from the gap to the one before. */
+    private static List<UsageModeDetector.Block> recentForUsage(PressureTracker tracker) {
+        List<PressureTracker.Block> kept = tracker.newest(LoadShareScore.OBSERVED_BLOCKS + 1);
+        List<UsageModeDetector.Block> out = new ArrayList<>(kept.size());
+        for (int i = Math.max(0, kept.size() - LoadShareScore.OBSERVED_BLOCKS); i < kept.size(); i++) {
+            PressureTracker.Block b = kept.get(i);
+            double secs = i == 0 ? Double.NaN : (b.closedNanos() - kept.get(i - 1).closedNanos()) / 1e9;
+            out.add(new UsageModeDetector.Block(b.closedNanos(), b.mean(), b.p95(), b.tail(), b.readings(), secs,
+                    secs > 0 ? b.readings() / secs : Double.NaN));
+        }
+        return out;
     }
 
     private static String members(UsageModeDetector d) {
@@ -249,13 +256,10 @@ public final class PressureEngine implements AutoCloseable {
 
     /** A block closed: the model decides, and the step is applied now. Caller holds the cell. */
     private void onBlock(Cell c, PressureTracker.Block b, PressureBand band, long now) {
-        // observed only: nothing below reads it. Fetches in flight over the block = readings per second x body (in s),
-        // this node's, times the application's scale to every node on the partition (1: this node is the only one)
-        double secs = c.lastBlockNanos == 0 ? Double.NaN : (b.closedNanos() - c.lastBlockNanos) / 1e9;
-        c.lastBlockNanos = b.closedNanos();
-        double own = secs > 0 ? b.readings() / secs * b.mean() / 1000 : Double.NaN;
-        c.usage.add(new UsageModeDetector.Block(b.closedNanos(), b.mean(), b.p95(), b.tail(), b.readings(), secs,
-                own * inFlightScale(c)), band);
+        List<UsageModeDetector.Block> recent = recentForUsage(c.tracker);
+        if (!recent.isEmpty()) {
+            c.usage.add(recent, band, liveNodes());
+        }
         if (c.scope == PressureSettings.Scope.PARTITION && heldNow().contains(c.key)) {
             c.state = "HELD";
             return;
@@ -454,7 +458,7 @@ public final class PressureEngine implements AutoCloseable {
                             b == null ? Double.NaN : b.rawMean(), java.util.Map.copyOf(c.steps),
                             b == null ? Double.NaN : b.kb(), b == null ? Double.NaN : b.msPerKb(),
                             b == null ? 0 : b.sizeAdj(), c.usage.mode().name(), c.usage.score(),
-                            members(c.usage)));
+                            members(c.usage), c.usage.l0(), c.usage.l0Source(), liveNodes()));
                 }
             }
         }

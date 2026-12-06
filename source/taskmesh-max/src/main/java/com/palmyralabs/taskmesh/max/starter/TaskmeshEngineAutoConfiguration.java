@@ -255,8 +255,8 @@ public class TaskmeshEngineAutoConfiguration {
     /**
      * The pressure engine (2026-12-04), with the partitioned lane only: it receives every task's
      * pressure readings and steers the lane. The application's {@code PressureBands} bean, if any,
-     * overrides the configured bands per partition; its {@code PartitionLoadScale} bean, if any, scales this
-     * node's load to the partition's for the usage-mode detector (observed only).
+     * overrides the configured bands per partition; the node heartbeat, when present, tells the usage-mode
+     * detector how many nodes are live (2026-12-06).
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
@@ -265,11 +265,11 @@ public class TaskmeshEngineAutoConfiguration {
             com.palmyralabs.taskmesh.max.lane.PartitionedLane lane, NodeInfoProvider nodeInfoProvider,
             @Qualifier("claimStrategy") ClaimStrategy claimStrategy,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PressureBands> bands,
-            org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PartitionLoadScale> loadScale) {
+            org.springframework.beans.factory.ObjectProvider<NodeHeartbeatWriter> heartbeat) {
         var engine = new com.palmyralabs.taskmesh.max.pressure.PressureEngine(ProfileFactories.pressureSettings(properties),
                 lane, ProfileFactories.pressureModel(properties), nodeInfoProvider.nodeId());
         engine.setBands(bands.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureBands.NONE));
-        loadScale.ifAvailable(s -> engine.setInFlightScale(s::scale));
+        heartbeat.ifAvailable(h -> engine.setLiveNodes(h::liveNodes));
         if (claimStrategy instanceof PartitionedTaskLedger ledger) {
             engine.setHeld(ledger::heldPartitionKeys);
         }
