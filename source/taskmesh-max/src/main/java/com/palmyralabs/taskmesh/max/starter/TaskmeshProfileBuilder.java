@@ -18,12 +18,10 @@ import com.palmyralabs.taskmesh.api.TaskProcessor;
 import com.palmyralabs.taskmesh.engine.TaskMeshEngine;
 import com.palmyralabs.taskmesh.engine.impl.DefaultFailureClassifier;
 import com.palmyralabs.taskmesh.engine.impl.DefaultNodeInfoProvider;
-import com.palmyralabs.taskmesh.engine.impl.SchedulingConfig;
 import com.palmyralabs.taskmesh.max.ExponentialBackoffRetryPolicy;
 import com.palmyralabs.taskmesh.max.JpaAuditEventSink;
 import com.palmyralabs.taskmesh.max.JpaIncidentStore;
 import com.palmyralabs.taskmesh.max.JpaPauseController;
-import com.palmyralabs.taskmesh.max.NoopBacklogPromoter;
 import com.palmyralabs.taskmesh.max.repository.TmAttemptHistoryRepository;
 import com.palmyralabs.taskmesh.max.repository.TmAuditEventRepository;
 import com.palmyralabs.taskmesh.max.repository.TmControlFlagRepository;
@@ -42,13 +40,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Non-Spring-Boot equivalent of {@link TaskmeshEngineAutoConfiguration} —
- * for a consumer wiring the taskmesh-max tier manually (plain DI
- * container, or no DI container at all). Same {@link ProfileFactories}
- * mapping, same override points, just via setters instead of
- * {@code @ConditionalOnMissingBean} beans.
- */
 public final class TaskmeshProfileBuilder {
 
     private final WorkloadProfile profile;
@@ -126,7 +117,6 @@ public final class TaskmeshProfileBuilder {
         return this;
     }
 
-    /** Optional — a consumer without {@code tm_node} in their schema gets cluster-only pause behavior. */
     public TaskmeshProfileBuilder nodeRepository(TmNodeRepository nodeRepository) {
         this.nodeRepository = nodeRepository;
         return this;
@@ -197,16 +187,6 @@ public final class TaskmeshProfileBuilder {
         return this;
     }
 
-    /**
-     * Replaces {@link DefaultFailureClassifier}, whose verdict is "anything that
-     * is not a {@link com.palmyralabs.taskmesh.exception.NonRetryableException} is
-     * retryable, reason code taken from the exception's class name".
-     *
-     * <p>An application with its own failure taxonomy needs this: without it, a
-     * failure it has classified as permanent is retried to the end of the budget
-     * anyway, and its reason codes never reach {@code TerminalContext.reasonCode()}
-     * -- so {@code onTerminal} sees a class name where it expected a code.
-     */
     public TaskmeshProfileBuilder failureClassifier(FailureClassifier failureClassifier) {
         this.failureClassifierOverride = failureClassifier;
         return this;
@@ -229,9 +209,10 @@ public final class TaskmeshProfileBuilder {
                 : properties.getNodeId().isBlank() ? new DefaultNodeInfoProvider() : properties::getNodeId;
         RetryPolicy resolvedRetryPolicy = retryPolicy != null ? retryPolicy
                 : new ExponentialBackoffRetryPolicy(properties.getMaxRetries(),
-                        Duration.ofMinutes(properties.getBackoffBaseMinutes()), Duration.ofMinutes(properties.getBackoffCapMinutes()),
-                        properties.getBackoffJitter());
-        MetricsReporter resolvedMetricsReporter = metricsReporter != null ? metricsReporter : new Slf4jMetricsReporter();
+                        Duration.ofMinutes(properties.getBackoffBaseMinutes()),
+                        Duration.ofMinutes(properties.getBackoffCapMinutes()), properties.getBackoffJitter());
+        MetricsReporter resolvedMetricsReporter = metricsReporter != null ? metricsReporter
+                : new Slf4jMetricsReporter();
         FailureClassifier resolvedFailureClassifier = failureClassifierOverride != null ? failureClassifierOverride
                 : new DefaultFailureClassifier();
         IncidentStore resolvedIncidentStore = incidentStoreOverride != null ? incidentStoreOverride
@@ -242,39 +223,28 @@ public final class TaskmeshProfileBuilder {
                 : new JpaPauseController(controlFlagRepository, nodeRepository, resolvedNodeInfoProvider,
                         Duration.ofSeconds(properties.getQueryIntervalSeconds()));
         ClaimStrategy resolvedClaimStrategy = claimStrategyOverride != null ? claimStrategyOverride
-                : ProfileFactories.claimStrategy(properties, taskRepository, inFlightRepository,
-                        transactionTemplate, resolvedNodeInfoProvider, resolvedRetryPolicy);
+                : ProfileFactories.claimStrategy(properties, taskRepository, inFlightRepository, transactionTemplate,
+                        resolvedNodeInfoProvider, resolvedRetryPolicy);
         TaskLedger resolvedTaskLedger = (TaskLedger) resolvedClaimStrategy;
-        // After the ledger, not before: THROTTLED promotion measures its in-flight window through
-        // the very same ledger instance the engine claims through.
         BacklogPromoter resolvedBacklogPromoter = backlogPromoterOverride != null ? backlogPromoterOverride
-                : ProfileFactories.backlogPromoter(properties, taskRepository, inFlightRepository,
-                        transactionTemplate, resolvedClaimStrategy, resolvedNodeInfoProvider);
+                : ProfileFactories.backlogPromoter(properties, taskRepository, inFlightRepository, transactionTemplate,
+                        resolvedClaimStrategy, resolvedNodeInfoProvider);
         HeartbeatStrategy resolvedHeartbeatStrategy = heartbeatStrategyOverride != null ? heartbeatStrategyOverride
                 : ProfileFactories.heartbeatStrategy(profile, properties, resolvedClaimStrategy, resolvedIncidentStore);
         HistoryWriter resolvedHistoryWriter = historyWriterOverride != null ? historyWriterOverride
                 : ProfileFactories.historyWriter(profile, historyEventRepository, attemptHistoryRepository);
 
-        com.palmyralabs.taskmesh.max.lane.PartitionedLane lane =
-                ProfileFactories.executionLane(properties, resolvedClaimStrategy, resolvedNodeInfoProvider);
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .executionLane(lane)
+        com.palmyralabs.taskmesh.max.lane.PartitionedLane lane = ProfileFactories.executionLane(properties,
+                resolvedClaimStrategy, resolvedNodeInfoProvider);
+        TaskMeshEngine engine = TaskMeshEngine.builder().executionLane(lane)
                 .transactionRunner(new SpringTransactionRunner(transactionTemplate))
-                .nodeInfoProvider(resolvedNodeInfoProvider)
-                .processors(processors)
-                .claimStrategy(resolvedClaimStrategy)
-                .taskLedger(resolvedTaskLedger)
-                .backlogPromoter(resolvedBacklogPromoter)
-                .heartbeatStrategy(resolvedHeartbeatStrategy)
-                .pauseController(resolvedPauseController)
-                .historyWriter(resolvedHistoryWriter)
-                .auditEventSink(resolvedAuditEventSink)
-                .incidentStore(resolvedIncidentStore)
-                .metricsReporter(resolvedMetricsReporter)
-                .failureClassifier(resolvedFailureClassifier)
-                .payloadProviderFactory(payloadProviderFactory)
-                .schedulingConfig(ProfileFactories.schedulingConfig(properties))
-                .build();
+                .nodeInfoProvider(resolvedNodeInfoProvider).processors(processors).claimStrategy(resolvedClaimStrategy)
+                .taskLedger(resolvedTaskLedger).backlogPromoter(resolvedBacklogPromoter)
+                .heartbeatStrategy(resolvedHeartbeatStrategy).pauseController(resolvedPauseController)
+                .historyWriter(resolvedHistoryWriter).auditEventSink(resolvedAuditEventSink)
+                .incidentStore(resolvedIncidentStore).metricsReporter(resolvedMetricsReporter)
+                .failureClassifier(resolvedFailureClassifier).payloadProviderFactory(payloadProviderFactory)
+                .schedulingConfig(ProfileFactories.schedulingConfig(properties)).build();
         if (lane != null) {
             lane.bindPool(engine::currentPoolSize, engine::adjustPoolSize);
         }

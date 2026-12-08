@@ -7,13 +7,6 @@ import com.palmyralabs.taskmesh.starter.BacklogPromotion;
 import com.palmyralabs.taskmesh.starter.QueueMode;
 import com.palmyralabs.taskmesh.starter.TaskmeshProperties;
 
-/**
- * taskmesh-max's own defaults (2026-12-05), where they differ from the starter's (which the simple and pro tiers
- * share and can only run): with {@code taskmesh.queue-mode} not set the bound {@link TaskmeshProperties} read
- * {@link QueueMode#PARTITIONED}, so the pressure engine steers the threads (the partitioned beans match a missing
- * property the same way, {@code matchIfMissing}); with {@code taskmesh.backlog-promotion} not set they read
- * {@link BacklogPromotion#THROTTLED}. An explicit setting always wins.
- */
 final class MaxDefaults implements BeanPostProcessor {
 
     static final String QUEUE_MODE = "taskmesh.queue-mode";

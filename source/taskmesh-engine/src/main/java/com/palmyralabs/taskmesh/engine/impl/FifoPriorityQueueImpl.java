@@ -8,24 +8,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Two-array priority execution queue (D25), pinned as a {@link java.util.concurrent.ThreadPoolExecutor}'s
- * work queue — priority-first draining lives entirely inside {@link #take()}/
- * {@link #poll(long, TimeUnit)}, which the pool already calls whenever a
- * worker goes idle, so no separate engine-side ordering logic is needed.
- *
- * <p>{@code priorityArray} — fixed capacity, small (5 by default, D25).
- * {@code regularArray} — the rest of total capacity. Both backed by
- * {@link LinkedBlockingQueue} rather than hand-rolled ring buffers (unlike
- * the {@code crownshaft} prior art this is modeled on) for correctness
- * under a real {@code ThreadPoolExecutor}'s concurrent access.
- *
- * <p>{@link #offerRegular}/{@link #offerFromPoller}/{@link #offerPriority}
- * are the differentiated push paths {@code enqueue}/{@code submit}/{@code execute}
- * use — the plain {@link #offer(Runnable)} required by {@code BlockingQueue}
- * always targets {@code regularArray}, for anything that submits through
- * the standard {@code Executor} API instead.
- */
 class FifoPriorityQueueImpl extends AbstractQueue<Runnable> implements BlockingQueue<Runnable> {
 
     private static final long TAKE_POLL_INTERVAL_MILLIS = 20;
@@ -40,22 +22,18 @@ class FifoPriorityQueueImpl extends AbstractQueue<Runnable> implements BlockingQ
         this.regularArray = new LinkedBlockingQueue<>(regularCapacity);
     }
 
-    /** crownshaft's {@code isHalfFull()} pattern (own prior art), applied to {@code regularArray}. */
     boolean isRegularHalfFull() {
         return regularArray.size() > (regularCapacity >> 1);
     }
 
-    /** {@code enqueue()}'s push — non-blocking; caller checks {@link #isRegularHalfFull()} first. */
     boolean offerRegular(Runnable task) {
         return regularArray.offer(task);
     }
 
-    /** {@code submit}'s (poller) push — unconditional, no admission gate. */
     boolean offerFromPoller(Runnable task) {
         return regularArray.offer(task);
     }
 
-    /** {@code execute()}'s push — blocks up to the given timeout, then rejects. */
     boolean offerPriority(Runnable task, long timeout, TimeUnit unit) throws InterruptedException {
         return priorityArray.offer(task, timeout, unit);
     }
@@ -66,9 +44,6 @@ class FifoPriorityQueueImpl extends AbstractQueue<Runnable> implements BlockingQ
         if (task != null) {
             return task;
         }
-        // Poll regularArray in short slices rather than a single indefinite take()
-        // so a priority item arriving while every worker is parked here still
-        // gets noticed within one interval instead of waiting for regular work too.
         while (true) {
             task = regularArray.poll(TAKE_POLL_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
             if (task != null) {
@@ -137,7 +112,6 @@ class FifoPriorityQueueImpl extends AbstractQueue<Runnable> implements BlockingQ
         return priorityArray.remainingCapacity() + regularArray.remainingCapacity();
     }
 
-    /** Room left in regularArray specifically — the poller uses this to size its pull. */
     int regularRemainingCapacity() {
         return regularArray.remainingCapacity();
     }

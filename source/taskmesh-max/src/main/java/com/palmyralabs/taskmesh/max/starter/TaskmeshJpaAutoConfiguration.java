@@ -15,19 +15,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import javax.sql.DataSource;
 import java.util.Properties;
 
-/**
- * Zero-config JPA wiring for taskmesh-simple's own tables — a dedicated
- * persistence unit ({@code taskmeshEntityManagerFactory}/{@code
- * taskmeshTransactionManager}) pointed at whatever {@link DataSource} bean
- * already exists, scanning only {@code com.palmyralabs.taskmesh.max.entity}/
- * {@code .repository}. An app with its own multi-datasource setup should
- * exclude this class and instead point its own {@code @EnableJpaRepositories}/
- * entity scan at taskmesh's packages directly; {@link TaskmeshEngineAutoConfiguration}
- * only needs the {@code Tm*Repository} beans to exist, not this specific wiring.
- */
 @AutoConfiguration
-@EnableJpaRepositories(basePackages = "com.palmyralabs.taskmesh.max.repository",
-        entityManagerFactoryRef = "taskmeshEntityManagerFactory", transactionManagerRef = "taskmeshTransactionManager")
+@EnableJpaRepositories(basePackages = "com.palmyralabs.taskmesh.max.repository", entityManagerFactoryRef = "taskmeshEntityManagerFactory", transactionManagerRef = "taskmeshTransactionManager")
 public class TaskmeshJpaAutoConfiguration {
 
     @Bean

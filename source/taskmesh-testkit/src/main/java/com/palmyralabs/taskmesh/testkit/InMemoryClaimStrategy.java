@@ -10,13 +10,6 @@ import com.palmyralabs.taskmesh.api.RetryPolicy;
 import com.palmyralabs.taskmesh.api.TaskRef;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Same WON/LOST/EXHAUSTED/LOST_OWNERSHIP semantics as a real lease-based ClaimStrategy,
- * backed by an in-memory {@link InMemoryTaskStore} instead of Postgres.
- * Node identity comes from the given {@link NodeInfoProvider} (D17) — build
- * one instance per simulated node, sharing one {@link InMemoryTaskStore},
- * to unit-test multi-node claim races.
- */
 @RequiredArgsConstructor
 public class InMemoryClaimStrategy implements ClaimStrategy {
 

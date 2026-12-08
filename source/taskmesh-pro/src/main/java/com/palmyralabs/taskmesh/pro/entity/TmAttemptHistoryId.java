@@ -8,7 +8,6 @@ import lombok.Setter;
 
 import java.io.Serializable;
 
-/** JPA composite-key class for {@link TmAttemptHistoryEntity}. */
 @Getter
 @Setter
 @NoArgsConstructor

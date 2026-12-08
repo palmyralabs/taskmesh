@@ -18,16 +18,10 @@ import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
 
-/**
- * The partitioned poller against an in-memory "table": a list of claimable rows per partition,
- * oldest first. Rows handed to the queue stay in the table (as they do in tm_in_flight until
- * claimed), so the held + want sizing is exercised for real.
- */
 class PartitionedPollerTest {
 
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
-    /** Claimable rows by partition, oldest first, plus a log of the queries made. */
     static class FakeTable implements PartitionedPoller.ClaimableSource {
         final Map<String, List<TaskRef>> rows = new LinkedHashMap<>();
         final List<String> queries = new ArrayList<>();
@@ -50,7 +44,6 @@ class PartitionedPollerTest {
         @Override
         public List<TaskRef> excluding(Instant now, Collection<String> partitionKeys, int limit) {
             queries.add("rest-" + new java.util.TreeSet<>(partitionKeys) + ":" + limit);
-            // Oldest first across partitions: by insertion order of partitions, then rows.
             List<TaskRef> out = new ArrayList<>();
             for (Map.Entry<String, List<TaskRef>> e : rows.entrySet()) {
                 if (partitionKeys.contains(e.getKey())) {
@@ -75,16 +68,15 @@ class PartitionedPollerTest {
     }
 
     private PartitionedPoller poller(PartitionedExecutionQueue q) {
-        // cold rate 1 task / 3 s per thread, horizon 30 s: an allotment of 2 wants 20 rows
         return new PartitionedPoller(q, table, 3.0, 30.0, 50, 10_000, "node-1");
     }
 
-    /** The engine's submit: dedup, then into the queue. */
     private boolean submit(PartitionedExecutionQueue q, TaskRef r) {
         if (!inFlight.add(r)) {
             return false;
         }
-        boolean ok = q.offer(new PartitionedTask(r, () -> { }));
+        boolean ok = q.offer(new PartitionedTask(r, () -> {
+        }));
         if (!ok) {
             inFlight.remove(r);
         }
@@ -92,8 +84,8 @@ class PartitionedPollerTest {
     }
 
     private static int queued(PartitionedExecutionQueue q, String key) {
-        return q.snapshot().stream().filter(s -> s.partitionKey().equals(key))
-                .mapToInt(PartitionSnapshot::queued).findFirst().orElse(0);
+        return q.snapshot().stream().filter(s -> s.partitionKey().equals(key)).mapToInt(PartitionSnapshot::queued)
+                .findFirst().orElse(0);
     }
 
     @Test
@@ -103,8 +95,6 @@ class PartitionedPollerTest {
         PartitionedExecutionQueue q = queue(50);
         PartitionedPoller poller = poller(q);
         poller.poll(Instant.now(), 0, r -> submit(q, r));
-        // Nothing known: shared queries only, each partition capped at the cold want (20), a
-        // partition seen in one query excluded from the next.
         assertEquals(List.of("rest-[]:50", "rest-[A]:30", "rest-[A, B]:10"), table.queries);
         assertEquals(20, queued(q, "A"));
         assertEquals(20, queued(q, "B"));
@@ -112,7 +102,7 @@ class PartitionedPollerTest {
 
     @Test
     void aPartitionBehindAnotherBacklogIsStillFound() {
-        table.add("A", 1000);   // every oldest row is A's
+        table.add("A", 1000);
         table.add("B", 10);
         table.add("C", 10);
         PartitionedExecutionQueue q = queue(512);
@@ -130,10 +120,11 @@ class PartitionedPollerTest {
         PartitionedExecutionQueue q = queue(1000);
         for (String p : List.of("P1", "P2", "P3", "P4", "P5", "P6")) {
             table.add(p, 500);
-            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> { }));
+            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> {
+            }));
         }
         q.clearQueued();
-        table.add("NEW", 5);    // newest rows, behind 3000 older ones
+        table.add("NEW", 5);
         PartitionedPoller poller = poller(q);
         poller.poll(Instant.now(), 0, r -> submit(q, r));
         poller.poll(Instant.now(), SECOND, r -> submit(q, r));
@@ -146,13 +137,12 @@ class PartitionedPollerTest {
         table.add("B", 100);
         PartitionedExecutionQueue q = queue(200);
         PartitionedPoller poller = poller(q);
-        poller.poll(Instant.now(), 0, r -> submit(q, r));   // discovers A (5) and B (100)
+        poller.poll(Instant.now(), 0, r -> submit(q, r));
         assertEquals(5, queued(q, "A"));
         table.queries.clear();
         q.clearQueued();
         inFlight.clear();
         poller.poll(Instant.now(), SECOND, r -> submit(q, r));
-        // Each wants 20 (cold rate x allotment 2 x 30 s); each query asks held (0) + want.
         assertTrue(table.queries.contains("A:20"), table.queries.toString());
         assertTrue(table.queries.contains("B:20"), table.queries.toString());
         assertEquals(5, queued(q, "A"));
@@ -164,28 +154,26 @@ class PartitionedPollerTest {
         table.add("A", 100);
         PartitionedExecutionQueue q = queue(200);
         PartitionedPoller poller = poller(q);
-        poller.poll(Instant.now(), 0, r -> submit(q, r));   // A holds 100? no: depth 200, rest query takes all 100
+        poller.poll(Instant.now(), 0, r -> submit(q, r));
         int held = queued(q, "A");
         table.queries.clear();
         poller.poll(Instant.now(), SECOND, r -> submit(q, r));
-        // Already holds more than its want: no dedicated query, the rest query asks only for others' room.
         assertFalse(table.queries.stream().anyMatch(s -> s.startsWith("A:")), table.queries.toString());
         assertEquals(held, queued(q, "A"));
     }
 
     @Test
     void whenRoomIsShortItIsSharedByWantNotTakenOldestFirst() {
-        table.add("BIG", 1000);   // oldest rows all belong to BIG
+        table.add("BIG", 1000);
         table.add("SMALL", 1000);
         PartitionedExecutionQueue q = queue(40);
         PartitionedPoller poller = poller(q);
-        // Make both partitions known with nothing queued.
-        q.offer(new PartitionedTask(new TaskRef("T", "x", "BIG"), () -> { }));
-        q.offer(new PartitionedTask(new TaskRef("T", "y", "SMALL"), () -> { }));
+        q.offer(new PartitionedTask(new TaskRef("T", "x", "BIG"), () -> {
+        }));
+        q.offer(new PartitionedTask(new TaskRef("T", "y", "SMALL"), () -> {
+        }));
         q.clearQueued();
         poller.poll(Instant.now(), 0, r -> submit(q, r));
-        // Both want 20 (equal allotment, cold rate); room 40 less the discovery reserve (10): an
-        // even split, not 30 for BIG.
         assertEquals(15, queued(q, "BIG"));
         assertEquals(15, queued(q, "SMALL"));
     }
@@ -194,14 +182,15 @@ class PartitionedPollerTest {
     void aNewPartitionIsFoundWhenKnownOnesWantAllTheRoom() {
         table.add("A", 1000);
         table.add("B", 1000);
-        table.add("NEW", 5);   // newest rows
+        table.add("NEW", 5);
         PartitionedExecutionQueue q = queue(40);
-        q.offer(new PartitionedTask(new TaskRef("T", "x", "A"), () -> { }));
-        q.offer(new PartitionedTask(new TaskRef("T", "y", "B"), () -> { }));
+        q.offer(new PartitionedTask(new TaskRef("T", "x", "A"), () -> {
+        }));
+        q.offer(new PartitionedTask(new TaskRef("T", "y", "B"), () -> {
+        }));
         q.clearQueued();
         PartitionedPoller poller = poller(q);
         poller.poll(Instant.now(), 0, r -> submit(q, r));
-        // A and B want 20 each = the whole room; the reserve still lets the shared query run.
         assertEquals(5, queued(q, "NEW"), table.queries.toString());
         assertEquals(15, queued(q, "A"));
         assertEquals(15, queued(q, "B"));
@@ -212,7 +201,8 @@ class PartitionedPollerTest {
         PartitionedExecutionQueue q = queue(1000);
         for (String p : List.of("P1", "P2", "P3", "P4", "P5", "P6")) {
             table.add(p, 50);
-            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> { }));
+            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> {
+            }));
         }
         q.clearQueued();
         PartitionedPoller poller = poller(q);
@@ -230,11 +220,13 @@ class PartitionedPollerTest {
         PartitionedExecutionQueue q = queue(1000);
         for (String p : List.of("P1", "P2", "P3", "P4", "P5", "P6")) {
             table.add(p, 50);
-            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> { }));
+            q.offer(new PartitionedTask(new TaskRef("T", "seed-" + p, p), () -> {
+            }));
         }
         q.clearQueued();
         for (String p : List.of("P1", "P2", "P3", "P4", "P5")) {
-            q.offer(new PartitionedTask(new TaskRef("T", "stock-" + p, p), () -> { }));   // 1 queued each
+            q.offer(new PartitionedTask(new TaskRef("T", "stock-" + p, p), () -> {
+            }));
         }
         PartitionedPoller poller = poller(q);
         poller.poll(Instant.now(), 0, r -> submit(q, r));
@@ -246,7 +238,8 @@ class PartitionedPollerTest {
     void aPartitionWhoseQueryComesBackShortIsLeftToTheSharedQuery() {
         table.add("A", 3);
         PartitionedExecutionQueue q = queue(100);
-        q.offer(new PartitionedTask(new TaskRef("T", "seed", "A"), () -> { }));
+        q.offer(new PartitionedTask(new TaskRef("T", "seed", "A"), () -> {
+        }));
         q.clearQueued();
         PartitionedPoller poller = poller(q);
         poller.poll(Instant.now(), 0, r -> submit(q, r));
@@ -254,7 +247,7 @@ class PartitionedPollerTest {
         table.queries.clear();
         poller.poll(Instant.now(), SECOND, r -> submit(q, r));
         assertFalse(table.queries.stream().anyMatch(s -> s.startsWith("A:")),
-                "exhausted for " + PartitionedPoller.EXHAUSTED_SECONDS + " s: " + table.queries);
+                "exhausted for " + PartitionRates.EXHAUSTED_SECONDS + " s: " + table.queries);
     }
 
     @Test

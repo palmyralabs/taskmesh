@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.simple;
+
 import com.palmyralabs.taskmesh.simple.entity.TmControlFlagEntity;
 import com.palmyralabs.taskmesh.simple.repository.TmControlFlagRepository;
 
@@ -9,15 +10,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Cluster-flag style (matches {@code ClusterFlagPauseController} in
- * profiles.md), backed by a single {@code tm_control_flag} row. {@link #isPauseRequested()}
- * reads an in-memory cache refreshed on a poll interval — mirroring the
- * migration toolkit's {@code ControlFlagPoller} — rather than hitting the DB
- * on every call, since {@code TaskContext.isPauseRequested()} may be checked
- * frequently by processor code. {@link #requestPause()}/{@link #resume()}
- * write through immediately and update the cache locally.
- */
 public class JpaPauseController implements PauseController {
 
     private final TmControlFlagRepository repository;

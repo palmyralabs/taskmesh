@@ -39,8 +39,7 @@ class TypedTaskProcessorTest {
     @Test
     void processesTypedPayload() throws Exception {
         GreetingProcessor processor = new GreetingProcessor();
-        FakeTaskContext ctx = FakeTaskContext
-                .builder(new TaskRef("GREETING", "t1"), new GreetingPayload("Ada"))
+        FakeTaskContext ctx = FakeTaskContext.builder(new TaskRef("GREETING", "t1"), new GreetingPayload("Ada"))
                 .build();
 
         processor.process(ctx);
@@ -53,9 +52,7 @@ class TypedTaskProcessorTest {
     @Test
     void rejectsMismatchedPayloadTypeWithClearMessage() {
         GreetingProcessor processor = new GreetingProcessor();
-        FakeTaskContext ctx = FakeTaskContext
-                .builder(new TaskRef("GREETING", "t2"), 42)
-                .build();
+        FakeTaskContext ctx = FakeTaskContext.builder(new TaskRef("GREETING", "t2"), 42).build();
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> processor.process(ctx));
 
@@ -65,11 +62,9 @@ class TypedTaskProcessorTest {
 
     @Test
     void checkpointHookCanSimulateLostOwnershipMidExecution() throws Exception {
-        FakeTaskContext ctx = FakeTaskContext
-                .builder(new TaskRef("GREETING", "t3"), new GreetingPayload("Bob"))
+        FakeTaskContext ctx = FakeTaskContext.builder(new TaskRef("GREETING", "t3"), new GreetingPayload("Bob"))
                 .onCheckpoint(() -> {
-                })
-                .build();
+                }).build();
 
         assertTrue(ctx.isOwnershipValid());
         ctx.checkpoint();

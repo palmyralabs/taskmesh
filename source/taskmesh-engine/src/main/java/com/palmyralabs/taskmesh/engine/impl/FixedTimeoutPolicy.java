@@ -5,10 +5,6 @@ import com.palmyralabs.taskmesh.api.TimeoutPolicy;
 import java.time.Duration;
 import java.util.Map;
 
-/**
- * Detection-only (Q-TIMEOUT — no preemption mechanism exists). Returns a
- * per-task_type override if configured, otherwise a single default.
- */
 public class FixedTimeoutPolicy implements TimeoutPolicy {
 
     private final Duration defaultTimeout;

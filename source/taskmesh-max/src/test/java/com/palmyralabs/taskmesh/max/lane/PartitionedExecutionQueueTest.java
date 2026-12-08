@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -18,12 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.max.pressure.CountListener;
 
-/**
- * The partitioned queue's routing, with real threads standing in for workers: each {@link Worker} is
- * one thread, so its partition thread-local behaves as a pool worker's would. A taken task is held
- * (counted as running) until the test finishes it, on the same thread.
- */
 class PartitionedExecutionQueueTest {
 
     private final List<Worker> workers = new ArrayList<>();
@@ -33,7 +30,6 @@ class PartitionedExecutionQueueTest {
         workers.forEach(Worker::close);
     }
 
-    /** One worker thread; take() / finish() run on it. */
     private final class Worker implements AutoCloseable {
         private final ExecutorService thread = Executors.newSingleThreadExecutor();
         private final PartitionedExecutionQueue queue;
@@ -44,7 +40,6 @@ class PartitionedExecutionQueueTest {
             workers.add(this);
         }
 
-        /** Takes without waiting; returns the partition taken from, or null. */
         String take() throws Exception {
             Runnable r = thread.submit(() -> queue.poll(0, TimeUnit.MILLISECONDS)).get(5, TimeUnit.SECONDS);
             if (r == null) {
@@ -54,7 +49,6 @@ class PartitionedExecutionQueueTest {
             return "taken";
         }
 
-        /** Runs the held task to completion (its partition slot frees). */
         String finish() throws Exception {
             Runnable r = holding;
             holding = null;
@@ -100,12 +94,38 @@ class PartitionedExecutionQueueTest {
     }
 
     @Test
+    void eachPartitionTellsItsOwnListenerTheRunningCountOnEveryChange() throws Exception {
+        PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 4, 8);
+        Map<String, List<Integer>> heard = new java.util.concurrent.ConcurrentHashMap<>();
+        q.countRunningWith(key -> new CountListener() {
+
+            @Override
+            public void onChanged(int count) {
+                heard.computeIfAbsent(key, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(count);
+            }
+
+            @Override
+            public void onChanged(int count, long nanos) {
+                onChanged(count);
+            }
+        });
+        fill(q, "A", 3);
+        Worker w1 = new Worker(q), w2 = new Worker(q);
+        w1.take();
+        w2.take();
+        w1.finish();
+        w2.finish();
+        assertEquals(List.of(1, 2, 1, 0), heard.get("A"), "the listener heard every change of A's running count");
+        assertEquals(Set.of("A"), heard.keySet());
+    }
+
+    @Test
     void aWorkerSticksToItsPartitionWhileItHasWorkAndRoom() throws Exception {
         PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 2, 8);
         fill(q, "A", 3);
         Worker w1 = new Worker(q);
         w1.take();
-        fill(q, "B", 3);   // B has more need (0 of 2) but w1 stays on A
+        fill(q, "B", 3);
         assertEquals("A", w1.finish());
         w1.take();
         assertEquals("A", w1.finish());
@@ -119,7 +139,7 @@ class PartitionedExecutionQueueTest {
         w1.take();
         fill(q, "B", 3);
         assertEquals("A", w1.finish());
-        w1.take();   // A is empty: roam
+        w1.take();
         assertEquals("B", w1.finish());
     }
 
@@ -129,12 +149,12 @@ class PartitionedExecutionQueueTest {
         fill(q, "C", 10);
         Worker c1 = new Worker(q), c2 = new Worker(q), c3 = new Worker(q);
         c1.take();
-        c2.take();   // C 2 of 2: saturated
+        c2.take();
         q.applyCycle(Map.of("C", 1), Integer.MAX_VALUE, 8, 8);
-        c3.take();   // C 3 of 3
+        c3.take();
         q.applyCycle(Map.of("C", 1), Integer.MAX_VALUE, 8, 8);
         assertEquals(4, of(q, "C").allotment());
-        fill(q, "B", 10);   // B 0 of 2, C 3 of 4
+        fill(q, "B", 10);
         Worker f1 = new Worker(q), f2 = new Worker(q), f3 = new Worker(q);
         f1.take();
         assertEquals(1, of(q, "B").active(), "0/2 beats 3/4");
@@ -150,10 +170,10 @@ class PartitionedExecutionQueueTest {
         fill(q, "A", 10);
         Worker w1 = new Worker(q), w2 = new Worker(q);
         w1.take();
-        w2.take();   // A: 2 of 2
-        fill(q, "B", 3);   // B: work, no thread, nobody free
+        w2.take();
+        fill(q, "B", 3);
         assertEquals("A", w1.finish());
-        w1.take();   // A still has work and room, but B is starved and A keeps w2
+        w1.take();
         assertEquals("B", w1.finish());
         assertEquals(1, of(q, "A").active());
     }
@@ -166,11 +186,10 @@ class PartitionedExecutionQueueTest {
         w1.take();
         fill(q, "B", 3);
         assertEquals("A", w1.finish());
-        w1.take();   // A has no other thread: w1 stays
+        w1.take();
         assertEquals("A", w1.finish());
     }
 
-    /** Fills {@code partition} and has {@code n} new workers take from it; returns them. */
     private List<Worker> run(PartitionedExecutionQueue q, String partition, int n) throws Exception {
         fill(q, partition, 10);
         List<Worker> ws = new ArrayList<>();
@@ -188,7 +207,7 @@ class PartitionedExecutionQueueTest {
         PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 4, 8);
         List<Worker> a = run(q, "A", 3);
         run(q, "B", 1);
-        fill(q, "C", 3);   // C starved; A 3, B 1: average 2
+        fill(q, "C", 3);
         assertEquals("A", a.get(0).finish());
         a.get(0).take();
         assertEquals("C", a.get(0).finish());
@@ -199,7 +218,7 @@ class PartitionedExecutionQueueTest {
         PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 4, 8);
         List<Worker> b = run(q, "B", 4);
         List<Worker> a = run(q, "A", 2);
-        fill(q, "C", 3);   // C starved; A 2, B 4: average 3
+        fill(q, "C", 3);
         assertEquals("A", a.get(0).finish());
         a.get(0).take();
         assertEquals("A", a.get(0).finish(), "A is below the average: B donates, not A");
@@ -270,7 +289,7 @@ class PartitionedExecutionQueueTest {
         PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 1, 8);
         fill(q, "A", 3);
         Worker w1 = new Worker(q);
-        w1.take();   // A 1 of 1
+        w1.take();
         ExecutorService thread = Executors.newSingleThreadExecutor();
         try {
             Future<Runnable> waiting = thread.submit(q::take);
@@ -305,7 +324,7 @@ class PartitionedExecutionQueueTest {
         new Worker(q).take();
         q.applyCycle(Map.of("A", 2), Integer.MAX_VALUE, 2, 8);
         assertEquals(2, of(q, "A").allotment(), "a step of two on an allotment it never filled is ignored");
-        new Worker(q).take();   // 2 of 2: saturated
+        new Worker(q).take();
         q.applyCycle(Map.of("A", 2), Integer.MAX_VALUE, 2, 8);
         assertEquals(4, of(q, "A").allotment());
     }
@@ -316,9 +335,9 @@ class PartitionedExecutionQueueTest {
         fill(q, "A", 10);
         fill(q, "B", 10);
         for (int i = 0; i < 4; i++) {
-            new Worker(q).take();   // A 2/2 and B 2/2: both saturated
+            new Worker(q).take();
         }
-        q.applyCycle(Map.of("A", 4, "B", 4), 10, 4, 10);   // pool ceiling 10, live allotments 4
+        q.applyCycle(Map.of("A", 4, "B", 4), 10, 4, 10);
         assertEquals(10, of(q, "A").allotment() + of(q, "B").allotment(), "6 of headroom, not 8");
         assertEquals(5, of(q, "A").allotment());
         assertEquals(5, of(q, "B").allotment());
@@ -329,11 +348,11 @@ class PartitionedExecutionQueueTest {
         PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 2, 8);
         fill(q, "A", 10);
         Worker w1 = new Worker(q);
-        w1.take();   // 1 of 2: not saturated
+        w1.take();
         q.applyCycle(Map.of("A", 1), Integer.MAX_VALUE, 2, 8);
         assertEquals(2, of(q, "A").allotment(), "GROW on an allotment it never filled is ignored");
         Worker w2 = new Worker(q);
-        w2.take();   // 2 of 2: saturated
+        w2.take();
         q.applyCycle(Map.of("A", 1), Integer.MAX_VALUE, 2, 8);
         assertEquals(3, of(q, "A").allotment());
         for (int i = 0; i < 5; i++) {
@@ -348,10 +367,8 @@ class PartitionedExecutionQueueTest {
         for (String p : List.of("A", "B", "C", "D", "E")) {
             fill(q, p, 5);
         }
-        // 5 live partitions x 2 = 10; from a pool of 2 the step is min(8, ceil((8 + 5) / 2)) = 7.
         assertEquals(9, q.applyCycle(Map.of(), Integer.MAX_VALUE, 2, 64));
         assertEquals(10, q.applyCycle(Map.of(), Integer.MAX_VALUE, 9, 64));
-        // The target-side ceiling below the pool cuts at once.
         assertEquals(4, q.applyCycle(Map.of(), 4, 10, 64));
     }
 
@@ -361,7 +378,7 @@ class PartitionedExecutionQueueTest {
         fill(q, "A", 1);
         Worker w = new Worker(q);
         w.take();
-        w.finish();   // A drained, took one task this cycle
+        w.finish();
         assertTrue(of(q, "A").live());
         q.applyCycle(Map.of(), Integer.MAX_VALUE, 2, 64);
         assertTrue(of(q, "A").live(), "took a task within the last cycle");
@@ -372,12 +389,34 @@ class PartitionedExecutionQueueTest {
     }
 
     @Test
+    void forgettingDropsOnlyAPartitionWithNothingQueuedOrRunning() throws Exception {
+        PartitionedExecutionQueue q = new PartitionedExecutionQueue(100, 4, 16);
+        q.stepOne("B", -1, 16);
+        assertEquals(3, q.allotment("B"));
+        fill(q, "A", 1);
+        assertFalse(q.forget("A"), "queued work keeps it");
+        Worker w = new Worker(q);
+        assertNotNull(w.take());
+        assertFalse(q.forget("A"), "a running task keeps it");
+        assertEquals("A", w.finish());
+        assertTrue(q.forget("A"));
+        assertTrue(q.forget("B"));
+        assertFalse(q.forget("B"), "already gone");
+        assertTrue(q.snapshot().isEmpty());
+        assertEquals(4, q.allotment("B"), "a returning partition starts at the initial allotment");
+        fill(q, "A", 1);
+        assertNotNull(w.take(), "the worker's remembered partition was dropped; it still finds work");
+        assertEquals("A", w.finish());
+    }
+
+    @Test
     void nextPoolSizeSteps() {
-        assertEquals(10, PartitionedExecutionQueue.nextPoolSize(10, 10, 5, Integer.MAX_VALUE));
-        assertEquals(12, PartitionedExecutionQueue.nextPoolSize(10, 12, 5, Integer.MAX_VALUE), "clamped to the gap");
-        assertEquals(18, PartitionedExecutionQueue.nextPoolSize(10, 20, 5, Integer.MAX_VALUE), "ceil((10+5)/2) = 8");
-        assertEquals(14, PartitionedExecutionQueue.nextPoolSize(20, 10, 1, Integer.MAX_VALUE), "shrinks by the same rule: ceil((10+1)/2) = 6");
-        assertEquals(6, PartitionedExecutionQueue.nextPoolSize(20, 6, 1, 6), "above the ceiling: straight to it");
+        assertEquals(10, AllotmentPlanner.nextPoolSize(10, 10, 5, Integer.MAX_VALUE));
+        assertEquals(12, AllotmentPlanner.nextPoolSize(10, 12, 5, Integer.MAX_VALUE), "clamped to the gap");
+        assertEquals(18, AllotmentPlanner.nextPoolSize(10, 20, 5, Integer.MAX_VALUE), "ceil((10+5)/2) = 8");
+        assertEquals(14, AllotmentPlanner.nextPoolSize(20, 10, 1, Integer.MAX_VALUE),
+                "shrinks by the same rule: ceil((10+1)/2) = 6");
+        assertEquals(6, AllotmentPlanner.nextPoolSize(20, 6, 1, 6), "above the ceiling: straight to it");
     }
 
     @Test

@@ -7,7 +7,6 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-/** Per-partition drain rates (2026-12-02): warm-up, EWMA, forgetting. */
 class PartitionDrainRatesTest {
 
     private static final long SECOND = 1_000_000_000L;
@@ -28,7 +27,7 @@ class PartitionDrainRatesTest {
         }
         r.tick(2 * SECOND, Set.of(P1));
         assertEquals(10.0, r.rate(P1).getAsDouble(), 1e-9, "10 claims a second");
-        r.tick(3 * SECOND, Set.of(P1));     // nothing claimed, still in flight
+        r.tick(3 * SECOND, Set.of(P1));
         assertEquals(7.0, r.rate(P1).getAsDouble(), 1e-9, "EWMA 0.3 towards 0");
     }
 

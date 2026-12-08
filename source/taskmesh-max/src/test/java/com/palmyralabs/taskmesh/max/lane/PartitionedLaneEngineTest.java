@@ -39,11 +39,6 @@ import com.palmyralabs.taskmesh.starter.QueueMode;
 import com.palmyralabs.taskmesh.starter.TaskmeshProperties;
 import com.palmyralabs.taskmesh.starter.WorkloadProfile;
 
-/**
- * The partitioned lane through the real engine (H2): every task completes, and no partition ever
- * runs more tasks at once than its allotment — the bulkhead — even with more workers than the
- * partitions' allotments add up to.
- */
 @DataJpaTest(showSql = false)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PartitionedLaneEngineTest {
@@ -53,18 +48,25 @@ class PartitionedLaneEngineTest {
     private static final int PER_PARTITION = 30;
     private static final int WORKERS = PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT + 2;
 
-    @Autowired private TmTaskRepository taskRepository;
-    @Autowired private TmInFlightRepository inFlightRepository;
-    @Autowired private TmHistoryEventRepository historyEventRepository;
-    @Autowired private TmAttemptHistoryRepository attemptHistoryRepository;
-    @Autowired private TmAuditEventRepository auditEventRepository;
-    @Autowired private TmIncidentRepository incidentRepository;
-    @Autowired private TmControlFlagRepository controlFlagRepository;
-    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired
+    private TmTaskRepository taskRepository;
+    @Autowired
+    private TmInFlightRepository inFlightRepository;
+    @Autowired
+    private TmHistoryEventRepository historyEventRepository;
+    @Autowired
+    private TmAttemptHistoryRepository attemptHistoryRepository;
+    @Autowired
+    private TmAuditEventRepository auditEventRepository;
+    @Autowired
+    private TmIncidentRepository incidentRepository;
+    @Autowired
+    private TmControlFlagRepository controlFlagRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private TaskMeshEngine engine;
 
-    /** Counts what runs at once, per partition, and the peak of each. */
     static final class ConcurrencyProbe implements TaskProcessor {
         final Map<String, AtomicInteger> running = new ConcurrentHashMap<>();
         final Map<String, AtomicInteger> peak = new ConcurrentHashMap<>();
@@ -135,21 +137,13 @@ class PartitionedLaneEngineTest {
         properties.setQueueCapacity(40);
         properties.setQueryIntervalSeconds(1);
         PayloadProviderFactory payloads = taskType -> taskRef -> "p";
-        engine = TaskmeshProfileBuilder.profile(WorkloadProfile.HIGH_VOLUME)
-                .properties(properties)
-                .taskRepository(taskRepository)
-                .inFlightRepository(inFlightRepository)
-                .historyEventRepository(historyEventRepository)
-                .attemptHistoryRepository(attemptHistoryRepository)
-                .auditEventRepository(auditEventRepository)
-                .incidentRepository(incidentRepository)
-                .controlFlagRepository(controlFlagRepository)
-                .transactionManager(transactionManager)
-                .processors(List.of(probe))
-                .payloadProviderFactory(payloads)
-                .pauseController(new Unpaused())
-                .retryPolicy(new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1)))
-                .build();
+        engine = TaskmeshProfileBuilder.profile(WorkloadProfile.HIGH_VOLUME).properties(properties)
+                .taskRepository(taskRepository).inFlightRepository(inFlightRepository)
+                .historyEventRepository(historyEventRepository).attemptHistoryRepository(attemptHistoryRepository)
+                .auditEventRepository(auditEventRepository).incidentRepository(incidentRepository)
+                .controlFlagRepository(controlFlagRepository).transactionManager(transactionManager)
+                .processors(List.of(probe)).payloadProviderFactory(payloads).pauseController(new Unpaused())
+                .retryPolicy(new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1))).build();
 
         for (int p = 0; p < PARTITIONS; p++) {
             for (int i = 0; i < PER_PARTITION; i++) {
@@ -163,10 +157,8 @@ class PartitionedLaneEngineTest {
             Thread.sleep(50);
         }
         assertEquals(expected, probe.done.size(), "every task completes");
-        // No consumer steers allotments here, so each partition keeps its initial allotment.
-        probe.peak.forEach((partition, peak) -> assertTrue(peak.get() <= PartitionedLane.INITIAL_ALLOTMENT,
-                partition + " ran " + peak.get() + " at once, above its allotment of "
-                        + PartitionedLane.INITIAL_ALLOTMENT));
+        probe.peak.forEach((partition, peak) -> assertTrue(peak.get() <= PartitionedLane.INITIAL_ALLOTMENT, partition
+                + " ran " + peak.get() + " at once, above its allotment of " + PartitionedLane.INITIAL_ALLOTMENT));
         assertTrue(probe.peakTotal.get() <= PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT,
                 WORKERS + " workers, but the allotments add up to " + PARTITIONS * PartitionedLane.INITIAL_ALLOTMENT
                         + ": " + probe.peakTotal.get());

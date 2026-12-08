@@ -7,16 +7,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
-/**
- * How fast each partition drains on this node (2026-12-02): claims per second, counted where every
- * claim happens ({@link PartitionedTaskLedger#claim}) and smoothed once per promotion tick by an
- * EWMA, the same smoothing the consumer's backpressure uses. The promoter sizes each partition's
- * share of the in-flight window from it.
- *
- * <p>A partition's rate is <b>known</b> once it has been observed for {@link #WARMUP_TICKS} ticks;
- * before that (new partition, cold start) the promoter treats it as unlimited. A partition with
- * nothing in flight and no claims in a tick is forgotten.
- */
 final class PartitionDrainRates {
 
     static final double ALPHA = 0.3;
@@ -31,12 +21,10 @@ final class PartitionDrainRates {
         return taskType + '\u0000' + partitionKey;
     }
 
-    /** One claim won on this node. */
     void recordClaim(String taskType, String partitionKey) {
         claims.computeIfAbsent(key(taskType, partitionKey), k -> new LongAdder()).increment();
     }
 
-    /** Closes one tick: folds the claims since the last tick into each partition's rate. */
     synchronized void tick(long nowNanos, Set<String> inFlight) {
         if (lastTickNanos < 0) {
             lastTickNanos = nowNanos;
@@ -72,7 +60,6 @@ final class PartitionDrainRates {
         ticks.remove(key);
     }
 
-    /** Claims per second, or empty while the partition is still warming up. */
     OptionalDouble rate(String key) {
         Double r = rates.get(key);
         Integer t = ticks.get(key);

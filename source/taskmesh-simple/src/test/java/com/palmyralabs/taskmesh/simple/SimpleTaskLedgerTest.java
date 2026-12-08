@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.simple;
+
 import com.palmyralabs.taskmesh.simple.entity.TaskId;
 import com.palmyralabs.taskmesh.simple.entity.TaskStatus;
 import com.palmyralabs.taskmesh.simple.entity.TmInFlightEntity;
@@ -27,11 +28,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Exercises SimpleTaskLedger — no lease, no affinity, startup recovery
- * (infra-implementations.md Variant A), now split across the cold
- * {@code tm_task} table and hot {@code tm_in_flight} table (D-in_flight).
- */
 @DataJpaTest
 class SimpleTaskLedgerTest {
 
@@ -87,7 +83,8 @@ class SimpleTaskLedgerTest {
 
         assertEquals(TaskStatus.QUEUED, taskRow(taskRef).getStatus());
         TmInFlightEntity hot = inFlightRow(taskRef);
-        assertNull(hot.getStatus(), "single-node has no affinity concept — hot row resets to unclaimed immediately, never RELEASED");
+        assertNull(hot.getStatus(),
+                "single-node has no affinity concept — hot row resets to unclaimed immediately, never RELEASED");
         assertNull(hot.getNodeId());
     }
 
@@ -95,7 +92,7 @@ class SimpleTaskLedgerTest {
     void recoverOwnClaimsRequeuesThisNodesStaleClaims() {
         TaskRef taskRef = new TaskRef("T", "3");
         ledger.enqueue(taskRef);
-        ledger.claim(taskRef); // simulates this node claiming, then crashing before release
+        ledger.claim(taskRef);
 
         ledger.recoverOwnClaims();
 
@@ -112,7 +109,7 @@ class SimpleTaskLedgerTest {
         other.enqueue(taskRef);
         other.claim(taskRef);
 
-        ledger.recoverOwnClaims(); // "node-1" recovering must not touch node-2's claim
+        ledger.recoverOwnClaims();
 
         TmInFlightEntity hot = inFlightRow(taskRef);
         assertEquals(TaskStatus.CLAIMED, hot.getStatus());
@@ -146,7 +143,8 @@ class SimpleTaskLedgerTest {
         assertEquals(ReleaseOutcome.EXHAUSTED, ledger.release(taskRef, ReleaseRequest.retry("BOOM", "final fail")));
 
         assertEquals(TaskStatus.FAILED, taskRow(taskRef).getStatus());
-        assertTrue(inFlightRepository.findById(new TaskId("T", "7")).isEmpty(), "exhaustion is terminal — hot row must be deleted");
+        assertTrue(inFlightRepository.findById(new TaskId("T", "7")).isEmpty(),
+                "exhaustion is terminal — hot row must be deleted");
     }
 
     @Test
@@ -154,7 +152,6 @@ class SimpleTaskLedgerTest {
         TaskRef taskRef = new TaskRef("T", "8");
         ledger.enqueue(taskRef);
 
-        // Burn one retry first, so "unchanged" is a real observation rather than 0 == 0.
         assertEquals(ClaimOutcome.WON, ledger.claim(taskRef));
         assertEquals(0, ledger.counters(taskRef).retryCount(), "the first claim bills the counter up to 0 (D33)");
         assertEquals(ReleaseOutcome.OK, ledger.release(taskRef, ReleaseRequest.retry("BOOM", "once")));
@@ -162,13 +159,15 @@ class SimpleTaskLedgerTest {
         assertNotNull(inFlightRow(taskRef).getNextRetryAt(), "but a retry does set the backoff gate");
 
         assertEquals(ClaimOutcome.WON, ledger.claim(taskRef));
-        assertEquals(ReleaseOutcome.OK, ledger.release(taskRef, ReleaseRequest.yielded("PAUSE_REQUESTED", "cooperative pause")));
+        assertEquals(ReleaseOutcome.OK,
+                ledger.release(taskRef, ReleaseRequest.yielded("PAUSE_REQUESTED", "cooperative pause")));
 
         TmInFlightEntity hot = inFlightRow(taskRef);
         assertEquals(TaskStatus.YIELDED, hot.getStatus(), "a yield parks the row in its own status");
         assertEquals(1, hot.getAttemptCount(), "a yield is not a new attempt");
         assertEquals(1, hot.getRetryCount(), "a yield consumes no retry budget");
-        assertFalse(hot.getNextRetryAt().isAfter(Instant.now()), "a yield leaves no future backoff gate — it must be immediately claimable");
+        assertFalse(hot.getNextRetryAt().isAfter(Instant.now()),
+                "a yield leaves no future backoff gate — it must be immediately claimable");
         assertEquals(ClaimOutcome.WON, ledger.claim(taskRef), "immediately re-claimable after a yield");
     }
 

@@ -8,7 +8,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** Single-row cluster pause flag (matches the toolkit's {@code control_flag} table). */
 @Entity
 @Table(name = "tm_control_flag")
 @Getter

@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.max;
+
 import com.palmyralabs.taskmesh.max.entity.TmAttemptHistoryEntity;
 import com.palmyralabs.taskmesh.max.entity.TmAttemptHistoryId;
 import com.palmyralabs.taskmesh.max.repository.TmAttemptHistoryRepository;
@@ -8,16 +9,6 @@ import com.palmyralabs.taskmesh.api.HistoryEventType;
 import com.palmyralabs.taskmesh.api.HistoryWriter;
 import lombok.RequiredArgsConstructor;
 
-/**
- * BATCH profile's {@code HistoryWriter} (infra-implementations.md Variant A,
- * cleanser-style {@code exec_proc_run} pattern) — one row per execution
- * (keyed by both D33 counters),
- * INSERTed on {@link HistoryEventType#STARTED}, UPDATEd in place on the
- * attempt's terminal outcome. {@code RETRIED}/{@code OWNERSHIP_LOST}/
- * {@code PAUSED}/{@code HEARTBEAT} update the same row's {@code detail}
- * without changing {@code status} to keep the "coarse, one row is enough"
- * shape — only {@code COMPLETED}/{@code FAILED} close the row ({@code ended_at}).
- */
 @RequiredArgsConstructor
 public class AttemptHistoryWriter implements HistoryWriter {
 
@@ -51,7 +42,6 @@ public class AttemptHistoryWriter implements HistoryWriter {
             }
             repository.save(entity);
         }, () -> {
-            // No STARTED row seen for this attempt (e.g. NO_PROCESSOR fails before STARTED is ever recorded) — create one now.
             TmAttemptHistoryEntity entity = new TmAttemptHistoryEntity();
             entity.setTaskType(id.getTaskType());
             entity.setTaskId(id.getTaskId());

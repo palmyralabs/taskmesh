@@ -11,77 +11,133 @@ import org.junit.jupiter.api.Test;
 import com.palmyralabs.taskmesh.api.PressureBand;
 import com.palmyralabs.taskmesh.max.pressure.UsageModeDetector.Mode;
 
-/** COURTESY (2026-12-06): entered by the tests only below 0.8 x l0, left after 3 consecutive blocks at or below T. */
 class CourtesyTest {
 
-    private static final PressureBand BAND = new PressureBand(250, 450, 40);   // R 250, T 350, D 450, l0 40
+    private static final PressureBand BAND = new PressureBand(250, 450, 40);
+    private static final PressureBand UNCALIBRATED = new PressureBand(250, 450);
+    private static final PressureBand TT = new PressureBand(293, 352, 28.291);
 
     private final List<UsageModeDetector.Block> history = new ArrayList<>();
 
+    private Mode feed(CusSrDetector d, PressureBand band, double bodyMs, double docsPerSecond) {
+        history.add(new UsageModeDetector.Block(bodyMs, Double.NaN, Double.NaN, 100, 5, docsPerSecond));
+        return d.add(
+                List.copyOf(
+                        history.subList(Math.max(0, history.size() - LoadShareScore.OBSERVED_BLOCKS), history.size())),
+                band, 1);
+    }
+
     private Mode feed(CusSrDetector d, double bodyMs, double docsPerSecond) {
-        history.add(new UsageModeDetector.Block(0, bodyMs, Double.NaN, Double.NaN, 100, 5, docsPerSecond));
-        return d.add(List.copyOf(history.subList(Math.max(0, history.size() - 3), history.size())), BAND, 1);
+        return feed(d, BAND, bodyMs, docsPerSecond);
     }
 
     private CusSrDetector inCourtesy() {
-        CusSrDetector d = new CusSrDetector("");
-        for (int i = 0; i < 20 && d.mode() != Mode.COURTESY; i++) {
-            feed(d, 600, 8);
-        }
-        assertEquals(Mode.COURTESY, d.mode(), "users: high latency, our share low");
+        CusSrDetector d = new CusSrDetector();
+        feed(d, 700, 8);
+        feed(d, 700, 8);
+        assertEquals(Mode.COURTESY, feed(d, 700, 8), "three blocks above the line");
         return d;
     }
 
     @Test
-    void usersReadCourtesyInOneBlock() {
-        CusSrDetector d = new CusSrDetector("");
-        assertEquals(Mode.COURTESY, feed(d, 600, 8));
+    void theLineIsTwiceTheToleratedSlowdown() {
+        assertEquals(650, CusSrDetector.courtesyLine(BAND));
+        assertEquals(411, CusSrDetector.courtesyLine(TT));
     }
 
     @Test
-    void highLatencyAtOurFullShareIsNotCourtesy() {
-        CusSrDetector d = new CusSrDetector("");
+    void twoSlowBlocksOfThreeEnterCourtesy() {
+        CusSrDetector d = new CusSrDetector();
+        assertEquals(Mode.NORMAL, feed(d, 400, 20));
+        assertEquals(Mode.NORMAL, feed(d, 700, 8), "one slow block: median still below the line");
+        assertEquals(Mode.COURTESY, feed(d, 700, 8), "two of three above: the median is above");
+    }
+
+    @Test
+    void aLoneSpikeIsNotCourtesy() {
+        CusSrDetector d = new CusSrDetector();
         for (int i = 0; i < 30; i++) {
-            assertTrue(feed(d, 440, 32) != Mode.COURTESY, "32 docs/s is 0.8 x l0: our own load, block " + i);
+            assertEquals(Mode.NORMAL, feed(d, i % 3 == 0 ? 2000 : 400, 20), "block " + i);
         }
     }
 
     @Test
-    void aBlockAtOurFullShareHoldsTheEvidence() {
-        CusSrDetector held = new CusSrDetector("");
-        int at = 0;
-        for (int i = 1; i <= 12 && at == 0; i++) {
-            Mode m = i % 2 == 1 ? feed(held, 380, 18) : feed(held, 300, 40);
-            at = m == Mode.COURTESY ? i : 0;
+    void lightUsersAboveDButBelowTheLineStayNormal() {
+        CusSrDetector d = new CusSrDetector();
+        for (int i = 0; i < 30; i++) {
+            assertTrue(feed(d, TT, 370, 6) != Mode.COURTESY, "370 ms on 293-352: light users, block " + i);
         }
-        assertTrue(at > 0, "moderate trouble between calm full-share blocks still adds up");
     }
 
     @Test
-    void threeBlocksAtOrBelowTEndCourtesy() {
-        CusSrDetector d = inCourtesy();
-        assertEquals(Mode.COURTESY, feed(d, 300, 7));
-        assertEquals(Mode.COURTESY, feed(d, 350, 7));
-        assertEquals(Mode.NORMAL, feed(d, 280, 7));
+    void heavyUsersOnTheTtBandEnterCourtesy() {
+        CusSrDetector d = new CusSrDetector();
+        feed(d, TT, 620, 3);
+        feed(d, TT, 620, 3);
+        assertEquals(Mode.COURTESY, feed(d, TT, 620, 3));
     }
 
     @Test
-    void aBlockAboveTRestartsTheCount() {
-        CusSrDetector d = inCourtesy();
-        feed(d, 300, 7);
-        feed(d, 300, 7);
-        feed(d, 360, 7);
-        feed(d, 300, 7);
-        assertEquals(Mode.COURTESY, feed(d, 300, 7), "two, a break, two");
-        assertEquals(Mode.NORMAL, feed(d, 300, 7));
+    void ourOwnRateDoesNotMatter() {
+        CusSrDetector d = new CusSrDetector();
+        feed(d, 700, 80);
+        feed(d, 700, 80);
+        assertEquals(Mode.COURTESY, feed(d, 700, 80), "latency alone decides");
     }
 
     @Test
-    void theTestsCannotEndCourtesyWhileLatencyStaysAboveT() {
+    void threeBlocksAtOrBelowTheLineEndCourtesy() {
         CusSrDetector d = inCourtesy();
-        for (int i = 0; i < 40; i++) {
-            assertEquals(Mode.COURTESY, feed(d, 360, 40), "calm score, latency above T, block " + i);
+        assertEquals(Mode.COURTESY, feed(d, 600, 7));
+        assertEquals(Mode.COURTESY, feed(d, 650, 7));
+        assertEquals(Mode.NORMAL, feed(d, 500, 7));
+    }
+
+    @Test
+    void aBlockAboveTheLineRestartsTheCount() {
+        CusSrDetector d = inCourtesy();
+        feed(d, 400, 7);
+        feed(d, 400, 7);
+        feed(d, 700, 7);
+        feed(d, 400, 7);
+        assertEquals(Mode.COURTESY, feed(d, 400, 7), "two, a break, two");
+        assertEquals(Mode.NORMAL, feed(d, 400, 7));
+    }
+
+    @Test
+    void latencyBetweenDAndTheLineKeepsCourtesyOnlyUntilThreeBlocks() {
+        CusSrDetector d = inCourtesy();
+        feed(d, 500, 7);
+        feed(d, 500, 7);
+        assertEquals(Mode.NORMAL, feed(d, 500, 7), "500 is above D but at or below the line");
+    }
+
+    @Test
+    void courtesyComesStraightFromOverclock() {
+        CusSrDetector d = new CusSrDetector();
+        for (int i = 0; i < 60 && d.mode() != Mode.OVERCLOCK; i++) {
+            feed(d, 260, 80);
         }
+        assertEquals(Mode.OVERCLOCK, d.mode());
+        feed(d, 900, 10);
+        assertEquals(Mode.COURTESY, feed(d, 900, 10), "two blocks: the median of 260, 900, 900");
+    }
+
+    @Test
+    void courtesyNeedsNoL0() {
+        CusSrDetector d = new CusSrDetector();
+        feed(d, UNCALIBRATED, 700, 8);
+        feed(d, UNCALIBRATED, 700, 8);
+        assertEquals(Mode.COURTESY, feed(d, UNCALIBRATED, 700, 8));
+        assertTrue(Double.isNaN(d.l0()));
+    }
+
+    @Test
+    void aBlockWithoutABodyIsNotCounted() {
+        CusSrDetector d = new CusSrDetector();
+        feed(d, 700, 8);
+        feed(d, Double.NaN, Double.NaN);
+        assertEquals(Mode.NORMAL, feed(d, 700, 8));
     }
 
     @Test
@@ -91,6 +147,7 @@ class CourtesyTest {
         feed(d, 300, 7);
         assertEquals(Mode.NORMAL, feed(d, 300, 7));
         assertTrue(d.members().values().stream().allMatch(m -> m == Mode.NORMAL), "both reset: " + d.members());
-        assertEquals(Mode.COURTESY, feed(d, 600, 8), "users again: back in one block");
+        feed(d, 700, 8);
+        assertEquals(Mode.COURTESY, feed(d, 700, 8), "users again: back after two blocks");
     }
 }

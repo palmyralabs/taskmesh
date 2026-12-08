@@ -17,20 +17,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.palmyralabs.taskmesh.max.entity.TmTaskEntity;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
 
-/**
- * One promotion pass (2026-12-02): oldest rows first, in runs of at most one commit chunk.
- *
- * <ol>
- * <li><b>Runs 1-6</b>: select the oldest unpromoted rows, skipping the excluded partitions (held,
- *     or at their target); keep each partition's rows up to its room; write. Stops when the
- *     window is full (counted rows), when a run finds less than it asked for (the backlog that is
- *     not excluded is used up), or after six runs.</li>
- * <li><b>Run 7</b>, only if something was excluded and the node is still below its high mark by
- *     raw rows: the oldest rows with no exclusions, shared equally among their partitions. A
- *     safety net for rates that lag a recovery; bounded by raw rows so it cannot pile up.</li>
- * </ol>
- * A chunk that loses rows to a peer node is simply followed by the next run, which selects again.
- */
 @lombok.extern.slf4j.Slf4j
 final class PromotionPass {
 
@@ -47,10 +33,6 @@ final class PromotionPass {
         this.writer = writer;
     }
 
-    /**
-     * Promotes up to {@code limit} rows towards {@code high}; returns the rows promoted.
-     * {@code recount} re-measures the node's rows after a chunk was partly lost to a peer.
-     */
     int run(String taskType, PromotionTargets targets, int high, int limit, Instant now,
             Supplier<Map<String, Long>> recount) {
         int total = 0;
@@ -72,16 +54,15 @@ final class PromotionPass {
             int won = write(taskType, kept, marker(now, chunkNo++), targets, recount);
             total += won;
             if (log.isDebugEnabled()) {
-                log.debug("promotion run {}: want {}, excluded {}, selected {}, kept {}, won {}, counted {}",
-                        run + 1, want, excluded, byPartition(rows), byPartition(kept), won, targets.counted());
+                log.debug("promotion run {}: want {}, excluded {}, selected {}, kept {}, won {}, counted {}", run + 1,
+                        want, excluded, byPartition(rows), byPartition(kept), won, targets.counted());
             }
             if (rows.size() < want && won == kept.size()) {
-                break;   // nothing more outside the exclusions, and no peer took anything
+                break;
             }
         }
         int room = (int) Math.min(Math.min(COMMIT_CHUNK, limit - total), high - targets.raw());
         if (excludedAny && room > 0) {
-            // Targets lifted, holds kept: a paused partition is never promoted.
             List<TmTaskEntity> rows = select(taskType, targets.held(), room);
             List<TmTaskEntity> kept = evenly(rows, room);
             total += write(taskType, kept, marker(now, chunkNo), targets, recount);
@@ -97,26 +78,18 @@ final class PromotionPass {
     }
 
     private List<TmTaskEntity> select(String taskType, Set<String> excluded, int n) {
-        List<TmTaskEntity> rows = tx.execute(status -> excluded.isEmpty()
-                ? taskRepository.findUnpromoted(taskType, PageRequest.of(0, n))
-                : taskRepository.findUnpromotedExcluding(taskType, excluded, PageRequest.of(0, n)));
+        List<TmTaskEntity> rows = tx
+                .execute(status -> excluded.isEmpty() ? taskRepository.findUnpromoted(taskType, PageRequest.of(0, n))
+                        : taskRepository.findUnpromotedExcluding(taskType, excluded, PageRequest.of(0, n)));
         return rows == null ? List.of() : rows;
     }
 
-    /**
-     * Each chunk's marker ({@code promoted_at} and {@code next_retry_at}), a chunk's width apart: its
-     * rows' {@code created_at} run {@code marker + 0 .. marker + 511} microseconds, so chunks never
-     * overlap in the poller's {@code ORDER BY next_retry_at, created_at}.
-     */
     static Instant marker(Instant now, int chunkNo) {
         return now.plus((long) chunkNo * COMMIT_CHUNK, ChronoUnit.MICROS);
     }
 
-    /**
-     * Writes one chunk laid out round-robin by partition (2026-12-02): the rows are interleaved and inserted with {@code created_at} in that order, so the poller's oldest-first
-     * page already holds every partition in proportion instead of one partition's block.
-     */
-    private int write(String taskType, List<TmTaskEntity> selected, Instant marker, PromotionTargets targets, Supplier<Map<String, Long>> recount) {
+    private int write(String taskType, List<TmTaskEntity> selected, Instant marker, PromotionTargets targets,
+            Supplier<Map<String, Long>> recount) {
         if (selected.isEmpty()) {
             return 0;
         }
@@ -129,7 +102,6 @@ final class PromotionPass {
             rows.forEach(r -> perPartition.merge(r.getPartitionKey(), 1, Integer::sum));
             perPartition.forEach(targets::added);
         } else if (won > 0) {
-            // A peer took part of the chunk: which rows were ours is only known to the database.
             Map<String, Long> measured = recount.get();
             if (measured != null) {
                 targets.refresh(measured);
@@ -138,10 +110,6 @@ final class PromotionPass {
         return won;
     }
 
-    /**
-     * Keeps rows in their order, each partition up to {@code room}, and at most {@code limit} in all;
-     * the rest stay unpromoted. Used by the filtered runs (room = target - in flight).
-     */
     static List<TmTaskEntity> keepUpTo(List<TmTaskEntity> rows, int limit, ToLongFunction<String> room) {
         Map<String, Long> taken = new HashMap<>();
         List<TmTaskEntity> kept = new ArrayList<>(Math.min(rows.size(), limit));
@@ -158,10 +126,6 @@ final class PromotionPass {
         return kept;
     }
 
-    /**
-     * Run 7's split: {@code limit} shared equally among the partitions present in {@code rows};
-     * a share a partition cannot use (too few of its rows were fetched) goes to the others.
-     */
     static List<TmTaskEntity> evenly(List<TmTaskEntity> rows, int limit) {
         long partitions = rows.stream().map(TmTaskEntity::getPartitionKey).distinct().count();
         long share = partitions == 0 ? 0 : (long) Math.ceil((double) limit / partitions);

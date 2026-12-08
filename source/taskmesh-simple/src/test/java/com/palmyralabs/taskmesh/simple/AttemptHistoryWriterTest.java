@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.simple;
+
 import com.palmyralabs.taskmesh.simple.entity.TmAttemptHistoryEntity;
 import com.palmyralabs.taskmesh.simple.entity.TmAttemptHistoryId;
 import com.palmyralabs.taskmesh.simple.repository.TmAttemptHistoryRepository;
@@ -16,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** BATCH profile's coarse HistoryWriter — one row per attempt, INSERT-then-UPDATE (D28/infra-implementations.md Variant A). */
 @DataJpaTest
 class AttemptHistoryWriterTest {
 
@@ -37,7 +37,8 @@ class AttemptHistoryWriterTest {
 
         writer.record(new HistoryEvent(ref, 1, 0, HistoryEventType.HEARTBEAT, "still going", Instant.now(), "node-1"));
         TmAttemptHistoryEntity afterHeartbeat = repository.findById(id).orElseThrow();
-        assertEquals(HistoryEventType.HEARTBEAT, afterHeartbeat.getStatus(), "non-terminal events still update the same row");
+        assertEquals(HistoryEventType.HEARTBEAT, afterHeartbeat.getStatus(),
+                "non-terminal events still update the same row");
         assertNull(afterHeartbeat.getEndedAt(), "non-terminal events must not close the row");
 
         writer.record(new HistoryEvent(ref, 1, 0, HistoryEventType.COMPLETED, null, Instant.now(), "node-1"));
@@ -55,7 +56,8 @@ class AttemptHistoryWriterTest {
 
         writer.record(new HistoryEvent(ref, 1, 0, HistoryEventType.FAILED, "NO_PROCESSOR", Instant.now(), "node-1"));
 
-        TmAttemptHistoryEntity row = repository.findById(new TmAttemptHistoryId("T", "no-processor", 1, 0)).orElseThrow();
+        TmAttemptHistoryEntity row = repository.findById(new TmAttemptHistoryId("T", "no-processor", 1, 0))
+                .orElseThrow();
         assertEquals(HistoryEventType.FAILED, row.getStatus());
         assertNotNull(row.getEndedAt());
     }

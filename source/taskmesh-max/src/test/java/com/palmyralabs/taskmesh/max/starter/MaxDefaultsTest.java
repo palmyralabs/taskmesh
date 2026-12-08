@@ -14,7 +14,8 @@ class MaxDefaultsTest {
 
     private static QueueMode resolved(MockEnvironment env) {
         ConfigurationPropertySources.attach(env);
-        TaskmeshProperties p = Binder.get(env).bind("taskmesh", TaskmeshProperties.class).orElseGet(TaskmeshProperties::new);
+        TaskmeshProperties p = Binder.get(env).bind("taskmesh", TaskmeshProperties.class)
+                .orElseGet(TaskmeshProperties::new);
         return ((TaskmeshProperties) new MaxDefaults(env).postProcessAfterInitialization(p, "p")).getQueueMode();
     }
 

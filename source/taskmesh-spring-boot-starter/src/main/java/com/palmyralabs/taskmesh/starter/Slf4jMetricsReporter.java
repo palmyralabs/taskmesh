@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 
-/** Zero-config default {@link MetricsReporter} — log-only, matches infra-implementations.md's NoOpMetricsReporter role. */
 @Slf4j
 public class Slf4jMetricsReporter implements MetricsReporter {
 

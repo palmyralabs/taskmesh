@@ -12,23 +12,6 @@ import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-/**
- * BATCH profile's {@code HeartbeatStrategy} (infra-implementations.md
- * Variant A, cleanser-style active hang detection) — still renews the claim
- * via {@link ClaimStrategy#renew} at every checkpoint like {@link JpaHeartbeatStrategy}
- * does, but additionally tracks the gap between successive checkpoints for
- * a given {@link TaskRef} and opens an incident the moment that gap exceeds
- * {@code missedHeartbeatThreshold} — flagging a task that's gone quiet for
- * longer than expected, on top of (not instead of) ordinary lease-expiry
- * eventually reclaiming it. Detection is reactive (checked at the next
- * checkpoint call), not a background timer — deliberately, so this needs no
- * new engine lifecycle hooks (onClaimed/onReleased don't exist today).
- *
- * <p>{@code lastCheckpoint} is cleared once a {@link RenewOutcome#LOST}
- * comes back (ownership gone, nothing left to watch) — otherwise entries
- * for genuinely long-running BATCH jobs are expected to stay few enough
- * (a handful of heavy jobs, per profiles.md) that no further eviction is needed.
- */
 public class ExplicitHeartbeatStrategy implements HeartbeatStrategy {
 
     private final ClaimStrategy claimStrategy;
@@ -37,7 +20,8 @@ public class ExplicitHeartbeatStrategy implements HeartbeatStrategy {
 
     private final ConcurrentMap<TaskRef, Instant> lastCheckpoint = new ConcurrentHashMap<>();
 
-    public ExplicitHeartbeatStrategy(ClaimStrategy claimStrategy, IncidentStore incidentStore, Duration missedHeartbeatThreshold) {
+    public ExplicitHeartbeatStrategy(ClaimStrategy claimStrategy, IncidentStore incidentStore,
+            Duration missedHeartbeatThreshold) {
         this.claimStrategy = claimStrategy;
         this.incidentStore = incidentStore;
         this.missedHeartbeatThreshold = missedHeartbeatThreshold;

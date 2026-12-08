@@ -17,19 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/**
- * Load shape: 100 instances of a multi-step processor that each run for >= 15s
- * while actively heartbeating via {@code ctx.checkpoint()}. Runs in its own
- * context with a 32-thread worker pool, so the 100 tasks drain in ~4 waves
- * (roughly 60s of wall time), exercising real queueing/hand-off — not just a
- * one-shot fan-out.
- */
 @Tag("stress")
-@SpringBootTest(properties = {
-        "taskmesh.worker-pool-size=32",
-        "taskmesh.query-interval-seconds=1",
-        "spring.datasource.hikari.maximum-pool-size=40"
-})
+@SpringBootTest(properties = { "taskmesh.worker-pool-size=32", "taskmesh.query-interval-seconds=1",
+        "spring.datasource.hikari.maximum-pool-size=40" })
 class LongRunningLoadTest {
 
     private static final int INSTANCES = 100;
@@ -51,7 +41,6 @@ class LongRunningLoadTest {
             engine.enqueue(new TaskRef("SLOW", "load-" + i));
         }
 
-        // Each task needs >= 15s, so even fully parallel the batch cannot finish before then.
         await(() -> completedRows() == INSTANCES, Duration.ofSeconds(120));
         Duration elapsed = Duration.between(start, Instant.now());
 

@@ -11,13 +11,6 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.UncheckedIOException;
 
-/**
- * JDK-serialization-based codec — testkit-only convenience so tests don't
- * need a JSON dependency to exercise Phase 3's decode step. A real consumer
- * would typically use a JSON codec (Jackson, etc.); that's a
- * spring-boot-starter/consumer choice, not core -engine's to make. Requires
- * payload objects to be {@link java.io.Serializable}.
- */
 public class JavaSerializationPayloadCodec implements PayloadCodec {
 
     private static final Logger LOG = LoggerFactory.getLogger(JavaSerializationPayloadCodec.class);
@@ -35,7 +28,7 @@ public class JavaSerializationPayloadCodec implements PayloadCodec {
     @Override
     public byte[] encode(Object payload) {
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-             ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+                ObjectOutputStream out = new ObjectOutputStream(bytes)) {
             out.writeObject(payload);
             out.flush();
             return bytes.toByteArray();

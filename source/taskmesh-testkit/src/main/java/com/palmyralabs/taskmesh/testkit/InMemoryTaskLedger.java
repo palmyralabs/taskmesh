@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import java.time.Instant;
 import java.util.List;
 
-/** Thin {@link TaskLedger} adapter over a shared {@link InMemoryTaskStore} (D22). */
 @RequiredArgsConstructor
 public class InMemoryTaskLedger implements TaskLedger {
 

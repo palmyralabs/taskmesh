@@ -8,12 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-/**
- * Lays out one promotion chunk round-robin by partition (2026-12-02; weights removed 2026-12-05): rows are
- * grouped by task type and partition, keeping each group's own order, and the groups take turns in the order
- * they first appear. Inserted in this order, the poller's oldest-first page holds every partition in turn
- * instead of one partition's block. Nothing is dropped; when a group runs out, the rest carry on.
- */
 final class PartitionInterleave {
 
     private PartitionInterleave() {

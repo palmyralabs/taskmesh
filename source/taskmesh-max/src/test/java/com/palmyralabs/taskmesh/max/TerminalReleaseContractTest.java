@@ -28,33 +28,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Pins the release-side terminal contract, both halves and both negatives:
- *
- * <ul>
- *   <li><b>success</b> → delete the hot row, update the cold row to
- *       {@code COMPLETED};</li>
- *   <li><b>retryable failure with the budget exhausted</b> → delete the hot
- *       row, update the cold row to {@code FAILED};</li>
- *   <li><b>retryable failure within budget</b> → touch <i>neither</i>: the hot
- *       row survives and the cold row stays {@code QUEUED};</li>
- *   <li><b>lost ownership</b> → touch <i>neither</i>, whatever the
- *       disposition.</li>
- * </ul>
- *
- * <p>The negatives are the point. "Deletes the hot row on a terminal outcome"
- * is only a real guarantee if a non-terminal outcome demonstrably doesn't, and
- * an {@code isEmpty()} assertion proves nothing unless the row was there to
- * begin with — so every case here checks the before-state too. D33 moved
- * retry billing to {@code claim()}; none of this was supposed to change, and
- * this test is what says so.
- */
 @DataJpaTest
 class TerminalReleaseContractTest {
 
-    @Autowired private TmTaskRepository taskRepository;
-    @Autowired private TmInFlightRepository inFlightRepository;
-    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired
+    private TmTaskRepository taskRepository;
+    @Autowired
+    private TmInFlightRepository inFlightRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private NoopBacklogPromoter backlogPromoter;
 
@@ -74,9 +56,8 @@ class TerminalReleaseContractTest {
 
     private PartitionedTaskLedger multiNode(String nodeId) {
         return new PartitionedTaskLedger(taskRepository, inFlightRepository, transactionTemplate, () -> nodeId,
-                new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1)),
-                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofMinutes(10), Duration.ofSeconds(60));
+                new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1)), Duration.ofMinutes(5),
+                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(60));
     }
 
     private Optional<TmInFlightEntity> hot(TaskRef ref) {
@@ -84,16 +65,14 @@ class TerminalReleaseContractTest {
     }
 
     private TmTaskEntity cold(TaskRef ref) {
-        return taskRepository.findById(new PartitionedTaskId(ref.taskType(), ref.taskId(), ref.partitionKey())).orElseThrow();
+        return taskRepository.findById(new PartitionedTaskId(ref.taskType(), ref.taskId(), ref.partitionKey()))
+                .orElseThrow();
     }
 
-    /** This tier's enqueue only writes tm_task; the BacklogPromoter creates the hot row (D31). */
     private void enqueueAndPromote(PartitionedTaskLedger ledger, TaskRef taskRef, String nodeId) {
         ledger.enqueue(taskRef);
         backlogPromoter.onEnqueue(taskRef, nodeId);
     }
-
-    // ---- success -> delete hot, cold = COMPLETED ------------------------
 
     @Test
     void aSuccessfulReleaseDeletesTheHotRowAndCompletesTheColdRow() {
@@ -134,14 +113,11 @@ class TerminalReleaseContractTest {
         assertEquals(2, cold(ref).getRetryCount(), "two retries were burned before it succeeded");
     }
 
-    // ---- retryable failure, budget exhausted -> delete hot, cold = FAILED ----
-
     @Test
     void aRetryableFailureThatExhaustsTheBudgetDeletesTheHotRowAndFailsTheColdRow() {
         TaskRef ref = new TaskRef("REL", "dead-1", P);
         enqueueAndPromote(node1, ref, "node-1");
 
-        // max_retries=3 admits ordinals 0..3; the fourth execution's failure has nowhere to go.
         for (int i = 0; i < 3; i++) {
             node1.claim(ref);
             assertEquals(ReleaseOutcome.OK, node1.release(ref, ReleaseRequest.retry("BOOM", "fail " + i)),
@@ -180,8 +156,6 @@ class TerminalReleaseContractTest {
         assertEquals(0, cold(ref).getRetryCount(), "it never got to retry");
     }
 
-    // ---- the negatives -------------------------------------------------
-
     @Test
     void aRetryableFailureWithinBudgetTouchesNeitherRow() {
         TaskRef ref = new TaskRef("REL", "alive-1", P);
@@ -190,8 +164,8 @@ class TerminalReleaseContractTest {
 
         assertEquals(ReleaseOutcome.OK, node1.release(ref, ReleaseRequest.retry("BOOM", "try again")));
 
-        TmInFlightEntity hotRow = hot(ref).orElseThrow(() ->
-                new AssertionError("a retry within budget must NOT delete the hot row — the task is still alive"));
+        TmInFlightEntity hotRow = hot(ref).orElseThrow(() -> new AssertionError(
+                "a retry within budget must NOT delete the hot row — the task is still alive"));
         assertEquals(TaskStatus.RELEASED, hotRow.getStatus(), "it is handed back, not finished");
         assertNotNull(hotRow.getNextRetryAt(), "with a backoff gate for the next execution");
 
@@ -207,7 +181,6 @@ class TerminalReleaseContractTest {
         enqueueAndPromote(node1, ref, "node-1");
         node1.claim(ref);
 
-        // node-2 steals it: lease lapsed and the row went quiet past the claim timeout.
         transactionTemplate.executeWithoutResult(status -> {
             TmInFlightEntity row = hot(ref).orElseThrow();
             row.setLeaseExpiresAt(Instant.now().minus(Duration.ofMinutes(1)));
@@ -216,7 +189,6 @@ class TerminalReleaseContractTest {
         });
         assertEquals(ClaimOutcome.WON, node2.claim(ref));
 
-        // Everything node-1 tries from here is unfenced and must write nothing at all.
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.completed()));
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.failedTerminal("X", "x")));
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.retry("X", "x")));

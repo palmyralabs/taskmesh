@@ -36,37 +36,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/**
- * Soak/scale test: 50,000 tasks, each sleeping a random 2–5s, across 4 engines
- * sharing one H2 database. Validates no-loss delivery, cross-node balancing, and
- * that the lock-order fix holds under sustained enqueue+claim+release churn.
- *
- * <p>Tagged {@code stress} — excluded from the default {@code test} task
- * (see {@code taskmesh-integration-test/build.gradle}); run via {@code
- * ./gradlew :taskmesh-integration-test:stressTest}.
- */
 @Tag("stress")
 @SpringBootTest(classes = MultiNodeTestApp.class, properties = {
-        "spring.datasource.url=jdbc:h2:mem:largedb;DB_CLOSE_DELAY=-1",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.datasource.hikari.maximum-pool-size=120"
-})
+        "spring.datasource.url=jdbc:h2:mem:largedb;DB_CLOSE_DELAY=-1", "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.datasource.hikari.maximum-pool-size=120" })
 class LargeScaleMultiNodeTest {
 
     private static final int NODES = 4;
     private static final int TASKS = 50_000;
     private static final int WORKERS_PER_NODE = 64;
 
-    @Autowired private TmTaskRepository taskRepository;
-    @Autowired private TmInFlightRepository inFlightRepository;
-    @Autowired private TmHistoryEventRepository historyEventRepository;
-    @Autowired private TmAttemptHistoryRepository attemptHistoryRepository;
-    @Autowired private TmAuditEventRepository auditEventRepository;
-    @Autowired private TmIncidentRepository incidentRepository;
-    @Autowired private TmControlFlagRepository controlFlagRepository;
-    @Autowired @Qualifier("taskmeshTransactionManager") private PlatformTransactionManager transactionManager;
-    @Autowired private MultiNodeTestApp.RandomDelayProcessor processor;
-    @Autowired private PayloadProviderFactory payloadProviderFactory;
+    @Autowired
+    private TmTaskRepository taskRepository;
+    @Autowired
+    private TmInFlightRepository inFlightRepository;
+    @Autowired
+    private TmHistoryEventRepository historyEventRepository;
+    @Autowired
+    private TmAttemptHistoryRepository attemptHistoryRepository;
+    @Autowired
+    private TmAuditEventRepository auditEventRepository;
+    @Autowired
+    private TmIncidentRepository incidentRepository;
+    @Autowired
+    private TmControlFlagRepository controlFlagRepository;
+    @Autowired
+    @Qualifier("taskmeshTransactionManager")
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private MultiNodeTestApp.RandomDelayProcessor processor;
+    @Autowired
+    private PayloadProviderFactory payloadProviderFactory;
 
     private final List<TaskMeshEngine> engines = new ArrayList<>();
 
@@ -87,29 +87,21 @@ class LargeScaleMultiNodeTest {
         props.setReservationSeconds(2);
         props.setWorkerPoolSize(WORKERS_PER_NODE);
         props.setQueryIntervalSeconds(1);
-        props.setLeaseSeconds(30);        // >> max task time (5s), so no false steal while a task runs
+        props.setLeaseSeconds(30);
         props.setClaimTimeoutSeconds(30);
-        return TaskmeshProfileBuilder.profile(WorkloadProfile.HIGH_VOLUME)
-                .properties(props)
-                .taskRepository(taskRepository)
-                .inFlightRepository(inFlightRepository)
-                .historyEventRepository(historyEventRepository)
-                .attemptHistoryRepository(attemptHistoryRepository)
-                .auditEventRepository(auditEventRepository)
-                .incidentRepository(incidentRepository)
-                .controlFlagRepository(controlFlagRepository)
-                .transactionManager(transactionManager)
-                .processors(List.of(processor))
-                .payloadProviderFactory(payloadProviderFactory)
-                .nodeInfoProvider(() -> nodeId)
-                .build();
+        return TaskmeshProfileBuilder.profile(WorkloadProfile.HIGH_VOLUME).properties(props)
+                .taskRepository(taskRepository).inFlightRepository(inFlightRepository)
+                .historyEventRepository(historyEventRepository).attemptHistoryRepository(attemptHistoryRepository)
+                .auditEventRepository(auditEventRepository).incidentRepository(incidentRepository)
+                .controlFlagRepository(controlFlagRepository).transactionManager(transactionManager)
+                .processors(List.of(processor)).payloadProviderFactory(payloadProviderFactory)
+                .nodeInfoProvider(() -> nodeId).build();
     }
 
     @Test
     void fiftyThousandTasksAcrossFourNodesCompleteWithNoLoss() throws Exception {
         Instant start = Instant.now();
 
-        // Enqueue round-robin across the 4 nodes (parallel, to feed the cluster quickly).
         ExecutorService enq = Executors.newFixedThreadPool(8);
         for (int i = 0; i < TASKS; i++) {
             final int idx = i;
@@ -123,10 +115,10 @@ class LargeScaleMultiNodeTest {
 
         long completed = completedRnd();
         Duration elapsed = Duration.between(start, Instant.now());
-        System.out.println("BIG done: completed=" + completed + "/" + TASKS + " in " + elapsed
-                + " | runs node-1=" + processor.runsBy("node-1") + " node-2=" + processor.runsBy("node-2")
-                + " node-3=" + processor.runsBy("node-3") + " node-4=" + processor.runsBy("node-4")
-                + " totalRuns=" + processor.totalRuns() + " duplicateRuns=" + (processor.totalRuns() - TASKS));
+        System.out.println("BIG done: completed=" + completed + "/" + TASKS + " in " + elapsed + " | runs node-1="
+                + processor.runsBy("node-1") + " node-2=" + processor.runsBy("node-2") + " node-3="
+                + processor.runsBy("node-3") + " node-4=" + processor.runsBy("node-4") + " totalRuns="
+                + processor.totalRuns() + " duplicateRuns=" + (processor.totalRuns() - TASKS));
 
         assertEquals(TASKS, completed, "every task must complete exactly once in the ledger (no loss)");
         for (int i = 1; i <= NODES; i++) {
@@ -134,12 +126,9 @@ class LargeScaleMultiNodeTest {
         }
     }
 
-    /** Cheap aggregate count of COMPLETED RND rows (avoids loading 50k entities each poll). */
     private long completedRnd() {
-        return taskRepository.countByTaskType("RND").stream()
-                .filter(r -> r[0] == TaskStatus.COMPLETED)
-                .mapToLong(r -> ((Number) r[1]).longValue())
-                .findFirst().orElse(0L);
+        return taskRepository.countByTaskType("RND").stream().filter(r -> r[0] == TaskStatus.COMPLETED)
+                .mapToLong(r -> ((Number) r[1]).longValue()).findFirst().orElse(0L);
     }
 
     private void await(BooleanSupplier condition, Duration timeout) {

@@ -13,10 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
 
-/**
- * A partition held after its tasks were queued (2026-12-04): the next poll drops them from the
- * lane and reports each, so the engine can forget them; other partitions keep theirs.
- */
 class PartitionedLaneHoldTest {
 
     private final Set<String> held = new HashSet<>();
@@ -32,7 +28,8 @@ class PartitionedLaneHoldTest {
 
     private void queue(String partition, int n) {
         for (int i = 0; i < n; i++) {
-            assertTrue(lane.offer(new TaskRef("T", partition + "-q" + i, partition), () -> { }));
+            assertTrue(lane.offer(new TaskRef("T", partition + "-q" + i, partition), () -> {
+            }));
         }
     }
 

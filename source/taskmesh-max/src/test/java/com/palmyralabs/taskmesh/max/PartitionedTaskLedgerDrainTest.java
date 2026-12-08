@@ -21,10 +21,6 @@ import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
 
-/**
- * Drain scenarios at the poller (2026-12-02), paired with the bench drain run ({@code drain.py}).
- * Each "cycle" is one poll: pull a page, claim it, complete what finishes this cycle.
- */
 @DataJpaTest
 class PartitionedTaskLedgerDrainTest {
 
@@ -45,8 +41,8 @@ class PartitionedTaskLedgerDrainTest {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         ledger = new PartitionedTaskLedger(taskRepository, inFlightRepository, tx, () -> "node-1",
                 new ExponentialBackoffRetryPolicy(10, Duration.ofMinutes(1), Duration.ofHours(1)),
-                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofMinutes(10), Duration.ofSeconds(60));
+                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(10),
+                Duration.ofSeconds(60));
         promoter = new JpaBacklogPromoter(taskRepository, inFlightRepository, tx, ledger, "node-1", 500, 1000);
     }
 
@@ -64,7 +60,6 @@ class PartitionedTaskLedgerDrainTest {
         return rows.stream().filter(r -> partition.equals(r.partitionKey())).count();
     }
 
-    /** D1: a small partition drains completely while a big one keeps the pages full. */
     @Test
     void d1SmallPartitionDrainsAndTheBigOneTakesItsShare() {
         enqueue("SMALL", 5);

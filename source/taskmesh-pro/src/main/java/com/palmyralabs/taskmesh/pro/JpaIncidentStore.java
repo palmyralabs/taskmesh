@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.pro;
+
 import com.palmyralabs.taskmesh.pro.entity.TmIncidentEntity;
 import com.palmyralabs.taskmesh.pro.repository.TmIncidentRepository;
 
@@ -28,8 +29,8 @@ public class JpaIncidentStore implements IncidentStore {
 
     @Override
     public void resolve(TaskRef taskRef, String resolvedBy) {
-        List<TmIncidentEntity> open = repository.findByTaskTypeAndTaskIdAndResolvedAtIsNull(
-                taskRef.taskType(), taskRef.taskId());
+        List<TmIncidentEntity> open = repository.findByTaskTypeAndTaskIdAndResolvedAtIsNull(taskRef.taskType(),
+                taskRef.taskId());
         Instant now = Instant.now();
         for (TmIncidentEntity incident : open) {
             incident.setResolvedAt(now);

@@ -26,11 +26,6 @@ import com.palmyralabs.taskmesh.max.entity.TmInFlightEntity;
 import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
 
-/**
- * Nothing of a held partition is polled or counted as claimable (2026-12-04): first executions and
- * retries alike stay untouched in tm_in_flight until the hold lifts. The hold is per task type, a
- * failing filter holds nothing, and a direct claim is never refused for a hold.
- */
 @DataJpaTest
 class PartitionedTaskLedgerHoldTest {
 
@@ -49,8 +44,8 @@ class PartitionedTaskLedgerHoldTest {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         ledger = new PartitionedTaskLedger(taskRepository, inFlightRepository, tx, () -> "node-1",
                 new ExponentialBackoffRetryPolicy(10, Duration.ofMinutes(1), Duration.ofHours(1)),
-                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofMinutes(10), Duration.ofSeconds(60));
+                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(10),
+                Duration.ofSeconds(60));
         ledger.setTaskTypes(List.of("T", "U"));
         promoter = new JpaBacklogPromoter(taskRepository, inFlightRepository, tx, ledger, "node-1", 500, 1000);
     }
@@ -90,7 +85,7 @@ class PartitionedTaskLedgerHoldTest {
         TmInFlightEntity before = hot(ref);
         ledger.setPartitionHoldFilter(type -> Set.of("58"));
 
-        Instant later = before.getNextRetryAt().plusSeconds(1);   // past its backoff
+        Instant later = before.getNextRetryAt().plusSeconds(1);
         assertTrue(ledger.pullPendingInPartition(later, "58", 10).isEmpty());
 
         TmInFlightEntity after = hot(ref);

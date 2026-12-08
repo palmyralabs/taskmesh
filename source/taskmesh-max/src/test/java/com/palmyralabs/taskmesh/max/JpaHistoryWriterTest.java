@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.max;
+
 import com.palmyralabs.taskmesh.max.repository.TmHistoryEventRepository;
 
 import com.palmyralabs.taskmesh.api.HistoryEvent;
@@ -12,7 +13,6 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Locks in HistoryLevel's filtering — the BATCH/HIGH_VOLUME/REACTIVE differentiator (D28, TaskmeshProfile). */
 @DataJpaTest
 class JpaHistoryWriterTest {
 

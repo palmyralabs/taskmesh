@@ -6,54 +6,48 @@ import java.util.Map;
 
 import com.palmyralabs.taskmesh.api.PressureBand;
 
-/**
- * {@code kind=cussr}, the usage-mode detector (2026-12-05; chosen over a sine-aged window with fixed or curved
- * hold, p95/p99 tail scoring, EWMA, an HMM, and each test alone): CUSUM and Shiryaev-Roberts
- * ({@link ChangePointDetector}) on the same blocks, combined by a fixed
- * rule that leans to the safe side (2026-12-05): COURTESY when either reads it (slowing down is safe), OVERCLOCK only
- * when both read it (speeding up is the risk), else NORMAL. The rule is not configurable; the spec's keys (the
- * levels, thresholds) go to both tests, and both read one {@link LoadShareScore}, whose l0 is picked once per block.
- *
- * <p>Leaving OVERCLOCK (2026-12-06): the tests only enter it. Once in, it ends on either of two runs of
- * {@link #EXIT_BLOCKS} consecutive blocks: our documents per second at or below l0 (the lifted target
- * does not pay, or users came back; an observed l0 is not raised in OVERCLOCK), or the body above D. Then NORMAL, and both tests start afresh. The lifted
- * target raises latency on purpose, so the tests' own reading cannot end it.
- *
- * <p>Leaving COURTESY (2026-12-06): likewise only on {@link #EXIT_BLOCKS} consecutive blocks with the body at or below
- * T; our own rate cannot show it, as COURTESY holds our threads low. Then NORMAL, both tests afresh.
- *
- * <p>Replayed over 25-minute runs with 5-minute phases (wide band 250-450): users' export COURTESY 97%, 10 s after it
- * began; back to NORMAL 10 s after it ended; users gone OVERCLOCK 97% within 10 s; a source 1.3x slower COURTESY 86%
- * (CUSUM alone 69%, Shiryaev-Roberts alone 66%), 1.5x slower 97%; 4-6 mode changes per 25 minutes (12 runs at 64
- * threads, confirmed on 6 at 128 threads). Live and replayed modes agree within one block.
- */
 public final class CusSrDetector implements UsageModeDetector {
 
     private final LoadShareScore share;
-    private final UsageModeDetector cusum;
-    private final UsageModeDetector sr;
+    private final AbstractChangeDetector cusum;
+    private final AbstractChangeDetector sr;
     static final int EXIT_BLOCKS = 3;
+    static final int COURTESY_BLOCKS = 3;
 
     private Mode mode = Mode.NORMAL;
-    private int atOrBelowL0;
-    private int aboveD;
-    private int atOrBelowT;
+    private final OverclockThroughput overclockThroughput = new OverclockThroughput();
+    private final BlocksInARow aboveD = new BlocksInARow(EXIT_BLOCKS);
+    private final BlocksInARow atOrBelowLine = new BlocksInARow(EXIT_BLOCKS);
 
-    public CusSrDetector(String spec) {
-        this.share = new LoadShareScore(spec);
-        this.cusum = new ChangePointDetector(ChangePointDetector.Settings.parse(spec, false), share);
-        this.sr = new ChangePointDetector(ChangePointDetector.Settings.parse(spec, true), share);
+    public CusSrDetector() {
+        this.share = new LoadShareScore();
+        this.cusum = new CUSUMChangeDetector(share);
+        this.sr = new SRChangeDetector(share);
     }
 
-    /** The fixed rule: either one for COURTESY, both for OVERCLOCK. */
     static Mode combine(Mode a, Mode b) {
-        if (a == Mode.COURTESY || b == Mode.COURTESY) {
-            return Mode.COURTESY;
-        }
         return a == Mode.OVERCLOCK && b == Mode.OVERCLOCK ? Mode.OVERCLOCK : Mode.NORMAL;
     }
 
-    /** One block alone, on a single node. */
+    static double courtesyLine(PressureBand band) {
+        return 2.0 * band.high() - band.low();
+    }
+
+    static double medianBody(List<Block> recent) {
+        if (recent.size() < COURTESY_BLOCKS) {
+            return Double.NaN;
+        }
+        double[] v = new double[COURTESY_BLOCKS];
+        for (int i = 0; i < COURTESY_BLOCKS; i++) {
+            v[i] = recent.get(recent.size() - COURTESY_BLOCKS + i).body();
+            if (Double.isNaN(v[i])) {
+                return Double.NaN;
+            }
+        }
+        java.util.Arrays.sort(v);
+        return v[COURTESY_BLOCKS / 2];
+    }
+
     @Override
     public Mode add(Block block, PressureBand band) {
         return add(List.of(block), band, 1);
@@ -62,43 +56,84 @@ public final class CusSrDetector implements UsageModeDetector {
     @Override
     public Mode add(List<Block> recent, PressureBand band, int liveNodes) {
         share.update(recent, band, liveNodes, mode == Mode.OVERCLOCK);
-        if (Double.isNaN(share.l0())) {
-            reset();
-            return mode;
-        }
         Block block = recent.get(recent.size() - 1);
-        Mode read = combine(cusum.add(block, band), sr.add(block, band));
-        if (mode == Mode.OVERCLOCK) {
-            atOrBelowL0 = block.docsPerSecond() <= share.l0() ? atOrBelowL0 + 1 : 0;
-            aboveD = block.body() > band.high() ? aboveD + 1 : 0;
-            if (atOrBelowL0 >= EXIT_BLOCKS || aboveD >= EXIT_BLOCKS) {
-                reset();
-            }
-            return mode;
-        }
+        boolean testsReadNoUsers = feedTests(block, band);
         if (mode == Mode.COURTESY) {
-            atOrBelowT = block.body() <= LoadShareScore.midpoint(band) ? atOrBelowT + 1 : 0;
-            if (atOrBelowT >= EXIT_BLOCKS) {
+            countCourtesyBlock(block, band);
+            if (courtesyHasEnded()) {
                 reset();
             }
-            return mode;
+            return mode();
         }
-        mode = read;
-        atOrBelowL0 = 0;
-        aboveD = 0;
-        atOrBelowT = 0;
-        return mode;
+        if (otherUsersAreBusy(recent, band)) {
+            enterCourtesy();
+            return mode();
+        }
+        if (!hasL0()) {
+            reset();
+            return mode();
+        }
+        if (mode == Mode.OVERCLOCK) {
+            countOverclockBlock(block, band);
+            if (overclockHasEnded()) {
+                reset();
+            }
+            return mode();
+        }
+        mode = testsReadNoUsers ? Mode.OVERCLOCK : Mode.NORMAL;
+        clearOverclockCounts();
+        return mode();
     }
 
-    /** NORMAL, both tests afresh: no l0 for this block (a held mode could stay COURTESY for good), or a mode ended. */
+    private boolean feedTests(Block block, PressureBand band) {
+        if (!hasL0()) {
+            return false;
+        }
+        return combine(cusum.add(block, band), sr.add(block, band)) == Mode.OVERCLOCK;
+    }
+
+    private boolean hasL0() {
+        return !Double.isNaN(share.l0());
+    }
+
+    private boolean otherUsersAreBusy(List<Block> recent, PressureBand band) {
+        return medianBody(recent) > courtesyLine(band);
+    }
+
+    private void enterCourtesy() {
+        reset();
+        mode = Mode.COURTESY;
+    }
+
+    private void countCourtesyBlock(Block block, PressureBand band) {
+        atOrBelowLine.count(block.body() <= courtesyLine(band));
+    }
+
+    private boolean courtesyHasEnded() {
+        return atOrBelowLine.reached();
+    }
+
+    private void countOverclockBlock(Block block, PressureBand band) {
+        overclockThroughput.add(block.docsPerSecond());
+        aboveD.count(block.body() > band.high());
+    }
+
+    private boolean overclockHasEnded() {
+        return overclockThroughput.paysNoMoreThan(share.l0()) || aboveD.reached();
+    }
+
+    private void clearOverclockCounts() {
+        overclockThroughput.reset();
+        aboveD.reset();
+    }
+
     @Override
     public void reset() {
         cusum.reset();
         sr.reset();
         mode = Mode.NORMAL;
-        atOrBelowL0 = 0;
-        aboveD = 0;
-        atOrBelowT = 0;
+        clearOverclockCounts();
+        atOrBelowLine.reset();
     }
 
     @Override
@@ -116,7 +151,6 @@ public final class CusSrDetector implements UsageModeDetector {
         return mode;
     }
 
-    /** The block's load-share score u (both tests read the same). */
     @Override
     public double score() {
         return cusum.score();

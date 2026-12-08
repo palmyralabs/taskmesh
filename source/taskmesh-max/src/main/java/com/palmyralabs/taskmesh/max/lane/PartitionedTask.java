@@ -2,13 +2,8 @@ package com.palmyralabs.taskmesh.max.lane;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
 
-/**
- * A queued task with the partition it belongs to — what {@link PartitionedExecutionQueue} holds, so
- * it can route by partition without knowing what the task does.
- */
 final class PartitionedTask implements Runnable {
 
-    /** The bucket of tasks with no partition key (tiers other than taskmesh-max). */
     static final String NO_PARTITION = "";
 
     private final TaskRef taskRef;

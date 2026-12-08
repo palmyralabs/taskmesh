@@ -23,50 +23,42 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 
-/**
- * Shared by {@link TaskmeshEngineAutoConfiguration} and {@link TaskmeshProfileBuilder}
- * — the interfaces-to-implementations mapping per {@link WorkloadProfile} for
- * this tier (taskmesh-simple: single-node by default, multi-node available).
- * Kept as one place so the two entry points can never drift apart on what a
- * profile means. Each piece is independent on purpose so a consumer can
- * override exactly one via {@code @ConditionalOnMissingBean} without losing
- * the profile default for the others.
- */
 final class ProfileFactories {
 
     private ProfileFactories() {
     }
 
-    /** Result also implements {@link com.palmyralabs.taskmesh.api.TaskLedger} — callers needing both cast the same instance, never build two. */
     static ClaimStrategy claimStrategy(WorkloadProfile profile, TaskmeshProperties properties,
-                                        TmTaskRepository taskRepository, TmInFlightRepository inFlightRepository,
-                                        TransactionTemplate transactionTemplate, NodeInfoProvider nodeInfoProvider, RetryPolicy retryPolicy) {
+            TmTaskRepository taskRepository, TmInFlightRepository inFlightRepository,
+            TransactionTemplate transactionTemplate, NodeInfoProvider nodeInfoProvider, RetryPolicy retryPolicy) {
         if (profile == WorkloadProfile.BATCH) {
             SimpleTaskLedger simple = new SimpleTaskLedger(taskRepository, inFlightRepository, transactionTemplate,
                     nodeInfoProvider, retryPolicy);
             simple.recoverOwnClaims();
             return simple;
         }
-        return new MultiNodeTaskLedger(taskRepository, inFlightRepository, transactionTemplate, nodeInfoProvider, retryPolicy,
-                Duration.ofSeconds(properties.getLeaseSeconds()), Duration.ofSeconds(properties.getReclaimSeconds()),
-                Duration.ofSeconds(properties.getAffinitySeconds()), Duration.ofSeconds(properties.getClaimTimeoutSeconds()),
+        return new MultiNodeTaskLedger(taskRepository, inFlightRepository, transactionTemplate, nodeInfoProvider,
+                retryPolicy, Duration.ofSeconds(properties.getLeaseSeconds()),
+                Duration.ofSeconds(properties.getReclaimSeconds()), Duration.ofSeconds(properties.getAffinitySeconds()),
+                Duration.ofSeconds(properties.getClaimTimeoutSeconds()),
                 Duration.ofSeconds(properties.getReservationSeconds()));
     }
 
     static HeartbeatStrategy heartbeatStrategy(WorkloadProfile profile, TaskmeshProperties properties,
-                                                ClaimStrategy claimStrategy, IncidentStore incidentStore) {
+            ClaimStrategy claimStrategy, IncidentStore incidentStore) {
         if (profile == WorkloadProfile.BATCH) {
-            return new ExplicitHeartbeatStrategy(claimStrategy, incidentStore, Duration.ofMinutes(properties.getMissedHeartbeatMinutes()));
+            return new ExplicitHeartbeatStrategy(claimStrategy, incidentStore,
+                    Duration.ofMinutes(properties.getMissedHeartbeatMinutes()));
         }
         return new JpaHeartbeatStrategy(claimStrategy);
     }
 
     static HistoryWriter historyWriter(WorkloadProfile profile, TmHistoryEventRepository historyEventRepository,
-                                        TmAttemptHistoryRepository attemptHistoryRepository) {
+            TmAttemptHistoryRepository attemptHistoryRepository) {
         return switch (profile) {
-            case BATCH -> new AttemptHistoryWriter(attemptHistoryRepository);
-            case HIGH_VOLUME -> new JpaHistoryWriter(historyEventRepository, HistoryLevel.VERBOSE);
-            case REACTIVE -> new JpaHistoryWriter(historyEventRepository, HistoryLevel.MINIMAL);
+        case BATCH -> new AttemptHistoryWriter(attemptHistoryRepository);
+        case HIGH_VOLUME -> new JpaHistoryWriter(historyEventRepository, HistoryLevel.VERBOSE);
+        case REACTIVE -> new JpaHistoryWriter(historyEventRepository, HistoryLevel.MINIMAL);
         };
     }
 }

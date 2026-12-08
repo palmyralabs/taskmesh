@@ -5,12 +5,6 @@ import com.palmyralabs.taskmesh.api.ProgressReporter;
 import com.palmyralabs.taskmesh.api.TaskContext;
 import com.palmyralabs.taskmesh.api.TaskRef;
 
-/**
- * Hand-built {@link TaskContext} for unit-testing a {@code TaskProcessor}
- * (typically via {@code TypedTaskProcessor}) without a database, engine, or
- * Spring context. Ownership/pause/shutdown flags are mutable so a test can
- * simulate a lease loss or a pause request landing mid-{@code process()}.
- */
 public class FakeTaskContext implements TaskContext {
 
     private final TaskRef taskRef;
@@ -91,8 +85,6 @@ public class FakeTaskContext implements TaskContext {
         return errorLogger;
     }
 
-    // --- test-side controls, not part of TaskContext ---
-
     public void loseOwnership() {
         ownershipValid = false;
     }
@@ -129,22 +121,16 @@ public class FakeTaskContext implements TaskContext {
             this.payload = payload;
         }
 
-        /** Defaults to 1 (a task's first attempt) if not set. */
         public Builder attemptCount(int attemptCount) {
             this.attemptCount = attemptCount;
             return this;
         }
 
-        /** Defaults to 0 (the attempt's first execution) if not set. */
         public Builder retryCount(int retryCount) {
             this.retryCount = retryCount;
             return this;
         }
 
-        /**
-         * Hook invoked on every {@link TaskContext#checkpoint()} call — use to
-         * simulate a lease being lost, a pause landing, etc. at a chosen checkpoint.
-         */
         public Builder onCheckpoint(Runnable onCheckpoint) {
             this.onCheckpoint = onCheckpoint;
             return this;

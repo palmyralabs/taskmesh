@@ -15,25 +15,10 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Config for the two-node chaos test. The taskmesh <b>engine</b> auto-config is
- * excluded — the test builds two engines by hand (distinct node ids) sharing
- * the repositories from {@code TaskmeshJpaAutoConfiguration}, so we get real
- * cross-node claim arbitration on one database. Lives in its own sub-package so
- * its component scan doesn't collide with the single-node test app.
- */
-@SpringBootApplication(exclude = {
-        HibernateJpaAutoConfiguration.class,
-        DataSourceTransactionManagerAutoConfiguration.class,
-        TaskmeshEngineAutoConfiguration.class
-})
+@SpringBootApplication(exclude = { HibernateJpaAutoConfiguration.class,
+        DataSourceTransactionManagerAutoConfiguration.class, TaskmeshEngineAutoConfiguration.class })
 public class MultiNodeTestApp {
 
-    /**
-     * Records which node executed each task by reading the worker thread name
-     * ({@code taskmesh-<node>-worker-N}). Sleeps briefly so a single node can't
-     * instantly drain the whole backlog before the other starts stealing.
-     */
     public static class NodeTrackingProcessor implements TaskProcessor {
         private final ConcurrentMap<String, Set<String>> nodesByTask = new ConcurrentHashMap<>();
         private final ConcurrentMap<String, AtomicInteger> runsByNode = new ConcurrentHashMap<>();
@@ -68,17 +53,11 @@ public class MultiNodeTestApp {
             return runsByNode.values().stream().mapToInt(AtomicInteger::get).sum();
         }
 
-        /** How many distinct task ids were executed by more than one node (cross-node duplicates). */
         public long tasksRunByMultipleNodes() {
             return nodesByTask.values().stream().filter(s -> s.size() > 1).count();
         }
     }
 
-    /**
-     * Simulates a dead worker on node-1: a task claimed by node-1 stalls well past the
-     * claim-timeout WITHOUT checkpointing (so its lease is never renewed), while node-2
-     * completes quickly. node-2 must recover the stalled claims after the claim-timeout.
-     */
     public static class StallOnNode1Processor implements TaskProcessor {
         private final ConcurrentMap<String, AtomicInteger> runsByNode = new ConcurrentHashMap<>();
 
@@ -91,7 +70,7 @@ public class MultiNodeTestApp {
         public void process(TaskContext ctx) throws InterruptedException {
             String node = NodeTrackingProcessor.nodeOf(Thread.currentThread().getName());
             runsByNode.computeIfAbsent(node, k -> new AtomicInteger()).incrementAndGet();
-            Thread.sleep(node.equals("node-1") ? 8000L : 50L);   // node-1 stalls; node-2 finishes fast
+            Thread.sleep(node.equals("node-1") ? 8000L : 50L);
         }
 
         public int runsBy(String node) {
@@ -110,7 +89,6 @@ public class MultiNodeTestApp {
         return new StallOnNode1Processor();
     }
 
-    /** Sleeps a random 2–5s; no per-task tracking, to stay memory-light at 50k scale. */
     public static class RandomDelayProcessor implements TaskProcessor {
         private final ConcurrentMap<String, AtomicInteger> runsByNode = new ConcurrentHashMap<>();
 
@@ -121,7 +99,7 @@ public class MultiNodeTestApp {
 
         @Override
         public void process(TaskContext ctx) throws InterruptedException {
-            Thread.sleep(2000L + java.util.concurrent.ThreadLocalRandom.current().nextLong(3001L));   // 2000–5000ms
+            Thread.sleep(2000L + java.util.concurrent.ThreadLocalRandom.current().nextLong(3001L));
             String node = NodeTrackingProcessor.nodeOf(Thread.currentThread().getName());
             runsByNode.computeIfAbsent(node, k -> new AtomicInteger()).incrementAndGet();
         }

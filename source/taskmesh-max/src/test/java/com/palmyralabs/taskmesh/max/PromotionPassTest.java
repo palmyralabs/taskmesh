@@ -23,10 +23,6 @@ import com.palmyralabs.taskmesh.max.entity.TmTaskEntity;
 import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
 
-/**
- * The promotion rule (2026-12-02): oldest first in runs of 512, partitions at their target skipped,
- * run 7 only when something was skipped. Window fixed at low 100 / high 400 (horizon 40 s).
- */
 @DataJpaTest
 class PromotionPassTest {
 
@@ -40,17 +36,17 @@ class PromotionPassTest {
     private PlatformTransactionManager transactionManager;
 
     private PartitionedTaskLedger ledger;
-    private Runnable peerBeforeFirstWrite = () -> { };
+    private Runnable peerBeforeFirstWrite = () -> {
+    };
 
     @BeforeEach
     void setUp() {
-        ledger = new PartitionedTaskLedger(taskRepository, inFlightRepository, new TransactionTemplate(transactionManager),
-                () -> "node-1", new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1)),
-                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofMinutes(10), Duration.ofSeconds(60));
+        ledger = new PartitionedTaskLedger(taskRepository, inFlightRepository,
+                new TransactionTemplate(transactionManager), () -> "node-1",
+                new ExponentialBackoffRetryPolicy(3, Duration.ofMillis(1), Duration.ofMillis(1)), Duration.ofMinutes(5),
+                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(60));
     }
 
-    /** Runs a "peer node" action before the promoter's third transaction (count, select, then the first write). */
     private final class PeerTemplate extends TransactionTemplate {
         private int n;
 
@@ -68,14 +64,15 @@ class PromotionPassTest {
     }
 
     private JpaBacklogPromoter promoter() {
-        return new JpaBacklogPromoter(taskRepository, inFlightRepository, new PeerTemplate(), ledger, "node-1", 100, 400);
+        return new JpaBacklogPromoter(taskRepository, inFlightRepository, new PeerTemplate(), ledger, "node-1", 100,
+                400);
     }
 
     private void enqueue(String partition, int n) throws InterruptedException {
         for (int i = 0; i < n; i++) {
             ledger.enqueue(new TaskRef("T", partition + "-" + i, partition));
         }
-        Thread.sleep(5);   // the next partition's rows are younger
+        Thread.sleep(5);
     }
 
     private long hot(String partition) {
@@ -84,10 +81,6 @@ class PromotionPassTest {
 
     private long clock = System.nanoTime() + 10 * SECOND;
 
-    /**
-     * P1 measured as slow: a known, tiny rate (one claim over two ticks). The ticks run ahead of the
-     * promoter's own, which then fall in the "past" and are ignored — the measured rate stands.
-     */
     private void measureSlow(String partition) {
         PartitionDrainRates rates = ledger.drainRates();
         Set<String> keys = Set.of(PartitionDrainRates.key("T", partition));
@@ -106,7 +99,6 @@ class PromotionPassTest {
         assertEquals(100, hot("P2"), "then P2 up to high");
     }
 
-    /** The two-node stall: a slow partition's stock no longer counts beyond its target, so others are promoted. */
     @Test
     void aSlowPartitionAtItsTargetIsSkippedAndTheOthersFill() throws InterruptedException {
         enqueue("P1", 1_000);
@@ -120,20 +112,19 @@ class PromotionPassTest {
         assertTrue(hot("P2") > 0 && promoted == hot("P2"), "P2 promoted despite P1's stock: " + promoted);
     }
 
-    /** Only an excluded partition has backlog: run 7 fills to the raw high mark, and not beyond. */
     @Test
     void run7FillsWhatTheExclusionsHeldBackUpToRawHigh() throws InterruptedException {
         enqueue("P1", 2_000);
         JpaBacklogPromoter promoter = promoter();
         assertEquals(200, promoter.promote("T", Instant.now(), 200));
         measureSlow("P1");
-        assertEquals(200, promoter.promote("T", Instant.now(), Integer.MAX_VALUE), "run 7: up to high (400) by raw rows");
+        assertEquals(200, promoter.promote("T", Instant.now(), Integer.MAX_VALUE),
+                "run 7: up to high (400) by raw rows");
         assertEquals(400, hot("P1"));
         measureSlow("P1");
         assertEquals(0, promoter.promote("T", Instant.now(), Integer.MAX_VALUE), "at raw high: no pile-up");
     }
 
-    /** A chunk lost to a peer is followed by the next run, which selects again. */
     @Test
     void aLostChunkIsSelectedAgainInTheNextRun() throws InterruptedException {
         enqueue("P1", 200);

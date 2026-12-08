@@ -39,20 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Adversarial probes against D33's nested {@code attempt_count}/{@code retry_count}
- * model — deliberately hostile sequences (lease loss, double release, stolen
- * claims, budget edges, re-run boundaries, concurrent reclaim) aimed at making
- * the counters double-bill, lose a bill, rewind, or silently overwrite history.
- *
- * <p>Two tests here document <b>known gaps</b> rather than desired behaviour;
- * both say so explicitly in-line. They are asserted so the gap can't widen
- * unnoticed, and so closing it later shows up as a deliberate test change.
- */
 @DataJpaTest
 class CounterModelAdversarialTest {
 
@@ -79,9 +68,9 @@ class CounterModelAdversarialTest {
         node2 = ledgerFor("node-2", 3);
     }
 
-    // leaseDuration=5min, reclaimWindow=30s, affinityWindow=60s, claimTimeout=10min, reservationWindow=60s.
     private MultiNodeTaskLedger ledgerFor(String nodeId, int maxRetries) {
-        return ledgerFor(nodeId, new ExponentialBackoffRetryPolicy(maxRetries, Duration.ofMillis(1), Duration.ofMillis(1)));
+        return ledgerFor(nodeId,
+                new ExponentialBackoffRetryPolicy(maxRetries, Duration.ofMillis(1), Duration.ofMillis(1)));
     }
 
     private MultiNodeTaskLedger ledgerFor(String nodeId, ExponentialBackoffRetryPolicy retryPolicy) {
@@ -89,8 +78,6 @@ class CounterModelAdversarialTest {
                 retryPolicy, Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
                 Duration.ofMinutes(10), Duration.ofSeconds(60));
     }
-
-    // ---- helpers -------------------------------------------------------
 
     private TmInFlightEntity hot(TaskRef taskRef) {
         return inFlightRepository.findById(new TaskId(taskRef.taskType(), taskRef.taskId())).orElseThrow();
@@ -100,13 +87,12 @@ class CounterModelAdversarialTest {
         return taskRepository.findById(new TaskId(taskRef.taskType(), taskRef.taskId())).orElseThrow();
     }
 
-    /** The owning node died mid-execution: its lease lapses, and it never gets to release. */
     private void killOwnerAndMakeStealable(TaskRef taskRef) {
         transactionTemplate.executeWithoutResult(status -> {
             TmInFlightEntity row = hot(taskRef);
             row.setLeaseExpiresAt(Instant.now().minus(Duration.ofMinutes(1)));
-            row.setUpdatedAt(Instant.now().minus(Duration.ofMinutes(30)));   // past claimTimeout
-            row.setNextRetryAt(Instant.EPOCH);   // "visible since forever" - the gate is a timestamp now, never null
+            row.setUpdatedAt(Instant.now().minus(Duration.ofMinutes(30)));
+            row.setNextRetryAt(Instant.EPOCH);
             inFlightRepository.save(row);
         });
     }
@@ -115,7 +101,7 @@ class CounterModelAdversarialTest {
         transactionTemplate.executeWithoutResult(status -> {
             TmInFlightEntity row = hot(taskRef);
             row.setUpdatedAt(Instant.now().minus(Duration.ofMinutes(30)));
-            row.setNextRetryAt(Instant.EPOCH);   // "visible since forever" - the gate is a timestamp now, never null
+            row.setNextRetryAt(Instant.EPOCH);
             inFlightRepository.save(row);
         });
     }
@@ -125,8 +111,6 @@ class CounterModelAdversarialTest {
         assertEquals(attempt, hot(taskRef).getAttemptCount());
         assertEquals(retry, hot(taskRef).getRetryCount());
     }
-
-    // ---- lease loss / reclaim billing ----------------------------------
 
     @Test
     void aNodeThatLostItsLeaseCannotBillAnythingOnItsWayOut() {
@@ -138,8 +122,6 @@ class CounterModelAdversarialTest {
         assertEquals(ClaimOutcome.WON, node2.claim(ref), "node-2 steals the dead lease");
         assertCounters(ref, 1, 1);
 
-        // node-1 finally comes back and tries to release. Every release path is fenced by node_id,
-        // so it can neither bill a retry nor terminate a task it no longer owns.
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.retry("BOOM", "late")));
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.completed()));
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.yielded("PAUSE", "late")));
@@ -157,13 +139,9 @@ class CounterModelAdversarialTest {
         assertEquals(ClaimOutcome.WON, node2.claim(ref));
         assertEquals(1, hot(ref).getRetryCount());
 
-        // Losing claimers must not bill: their UPDATE matches 0 rows, so the CASE never evaluates.
         assertEquals(ClaimOutcome.LOST, node1.claim(ref));
         assertEquals(1, hot(ref).getRetryCount(), "a lost claim race must never move the counter");
 
-        // A won claim always bills, though — even node-2 re-taking its own row. That branch of the
-        // eligibility block exists for a node that restarted and lost its in-memory state, which
-        // really is a new execution; no won claim is free except one resuming a YIELD.
         assertEquals(ClaimOutcome.WON, node2.claim(ref));
         assertEquals(2, hot(ref).getRetryCount(), "a won claim is billed regardless of who won it");
     }
@@ -174,9 +152,6 @@ class CounterModelAdversarialTest {
         node1.enqueue(ref);
         node1.claim(ref);
 
-        // Same node, same row, but the lease lapsed — the execution it was running is just as dead
-        // as if another node had taken over, so it is billed the same way. Eligibility here comes
-        // from the "CLAIMED AND node_id = me" branch, so no backdating is needed.
         transactionTemplate.executeWithoutResult(status -> {
             TmInFlightEntity row = hot(ref);
             row.setLeaseExpiresAt(Instant.now().minus(Duration.ofSeconds(1)));
@@ -194,11 +169,6 @@ class CounterModelAdversarialTest {
         node1.claim(ref);
         assertEquals(0, hot(ref).getRetryCount());
 
-        // A row can become stealable via the claim-timeout window (updated_at gone quiet) while its
-        // lease is still nominally in the future. Keying the bill off the lease would have made this
-        // steal free; billing every claim instead makes the rule independent of which of the four
-        // windows let the steal through, so no combination of them smuggles a free execution past
-        // the budget.
         transactionTemplate.executeWithoutResult(status -> {
             TmInFlightEntity row = hot(ref);
             row.setLeaseExpiresAt(Instant.now().plus(Duration.ofHours(1)));
@@ -215,18 +185,12 @@ class CounterModelAdversarialTest {
         TaskRef ref = new TaskRef("ADV", "forever");
         node1.enqueue(ref);
 
-        // Nothing here ever releases — every execution's node dies mid-flight, which release()
-        // structurally cannot observe (its write is unfenced and returns LOST_OWNERSHIP). Billing
-        // at claim is what makes these cost anything at all: ordinals 0..3 are admitted.
         for (int i = 0; i <= 3; i++) {
             assertEquals(ClaimOutcome.WON, node1.claim(ref));
             assertEquals(i, hot(ref).getRetryCount(), "each claim starts an execution and bills for it");
             killOwnerAndMakeStealable(ref);
         }
 
-        // ...and the claim that would start a 5th terminates the task instead. This is the whole
-        // point of billing at claim: without it, a task that can never finish inside one lease is
-        // reclaimed forever, never reaching a terminal state and never surfacing as a failure.
         assertEquals(ClaimOutcome.EXHAUSTED, node1.claim(ref));
 
         assertTrue(inFlightRepository.findById(new TaskId("ADV", "forever")).isEmpty(),
@@ -238,8 +202,6 @@ class CounterModelAdversarialTest {
                 "the snapshot records the last ordinal that ran, not the one that never started");
     }
 
-    // ---- double / stale release ----------------------------------------
-
     @Test
     void aSecondReleaseOfTheSameExecutionCannotDoubleBill() {
         TaskRef ref = new TaskRef("ADV", "double-release");
@@ -249,7 +211,6 @@ class CounterModelAdversarialTest {
         assertEquals(ReleaseOutcome.OK, node1.release(ref, ReleaseRequest.retry("BOOM", "once")));
         assertCounters(ref, 1, 0);
 
-        // The row is RELEASED now, not CLAIMED — every release path re-fences on status=CLAIMED.
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.retry("BOOM", "again")));
         assertEquals(ReleaseOutcome.LOST_OWNERSHIP, node1.release(ref, ReleaseRequest.yielded("PAUSE", "again")));
         assertCounters(ref, 1, 0);
@@ -270,8 +231,6 @@ class CounterModelAdversarialTest {
         assertCounters(ref, 1, 1);
     }
 
-    // ---- budget edges ---------------------------------------------------
-
     @Test
     void aZeroRetryBudgetAllowsExactlyOneExecution() {
         MultiNodeTaskLedger strict = ledgerFor("node-1", 0);
@@ -291,8 +250,6 @@ class CounterModelAdversarialTest {
         TaskRef ref = new TaskRef("ADV", "yield-edge");
         node1.enqueue(ref);
 
-        // Spend the budget down to its last unit: retry_count == max_retries == 3, i.e. the fourth
-        // and final execution of this attempt is the one now running.
         for (int i = 0; i < 3; i++) {
             node1.claim(ref);
             assertEquals(ReleaseOutcome.OK, node1.release(ref, ReleaseRequest.retry("BOOM", "fail " + i)));
@@ -300,8 +257,6 @@ class CounterModelAdversarialTest {
         assertEquals(ClaimOutcome.WON, node1.claim(ref));
         assertCounters(ref, 1, 3);
 
-        // A yield here must not tip it over — nor must an unbounded number of them. Resuming a
-        // yield is the one free claim, so a pause/resume loop can never bankrupt a task.
         for (int i = 0; i < 10; i++) {
             assertEquals(ReleaseOutcome.OK, node1.release(ref, ReleaseRequest.yielded("PAUSE", "cycle " + i)));
             assertEquals(TaskStatus.YIELDED, hot(ref).getStatus());
@@ -310,7 +265,6 @@ class CounterModelAdversarialTest {
             assertCounters(ref, 1, 3);
         }
 
-        // The execution it kept handing back is still the last one it gets.
         assertEquals(ReleaseOutcome.EXHAUSTED, node1.release(ref, ReleaseRequest.retry("BOOM", "the last one")));
     }
 
@@ -337,15 +291,8 @@ class CounterModelAdversarialTest {
         assertEquals(ReleaseOutcome.EXHAUSTED, node1.release(exhausted, ReleaseRequest.retry("BOOM", "final")));
         assertEquals(3, cold(exhausted).getRetryCount(),
                 "3 retries actually happened — not the 4th, which was only ever a candidate");
-        // The snapshotted max_retries is the *row-level* cap, left deliberately unbounded so the
-        // wired RetryPolicy is the real gate (D16, TmTaskEntities.UNBOUNDED_MAX_RETRIES). It is
-        // therefore NOT a record of the budget that actually applied — reading the cold row alone
-        // tells you retries burned, not retries allowed. Asserted so the reconciliation stays
-        // visible while D33's "where does max_retries live" open item is unresolved.
         assertEquals(Integer.MAX_VALUE, cold(exhausted).getMaxRetries());
     }
-
-    // ---- rerun boundary --------------------------------------------------
 
     @Test
     void enqueueOfALiveTaskNeverRewindsTheCounters() {
@@ -355,8 +302,6 @@ class CounterModelAdversarialTest {
         node1.release(ref, ReleaseRequest.retry("BOOM", "once"));
         assertCounters(ref, 1, 0);
 
-        // enqueue() is documented idempotent; a duplicate must not resurrect a fresh (1, -1) row and
-        // hand the task an unbounded budget by the back door.
         node1.enqueue(ref);
         node2.enqueue(ref);
         assertCounters(ref, 1, 0);
@@ -370,7 +315,6 @@ class CounterModelAdversarialTest {
         node1.claim(ref);
         node1.release(ref, ReleaseRequest.yielded("PAUSE", "yielded, still alive"));
 
-        // A yielded task is back to QUEUED and still in the ordinary cycle — rerun is not its owner.
         assertThrows(IllegalStateException.class, () -> node1.rerun(ref));
         assertCounters(ref, 1, 0);
     }
@@ -384,7 +328,6 @@ class CounterModelAdversarialTest {
 
     @Test
     void theBackoffCurveRestartsWithANewAttemptInsteadOfInheritingTheOldOne() {
-        // base=1s, cap=1h: the curve is observable rather than collapsed to 1ms.
         MultiNodeTaskLedger slow = ledgerFor("node-1",
                 new ExponentialBackoffRetryPolicy(3, Duration.ofSeconds(1), Duration.ofHours(1)));
         TaskRef ref = new TaskRef("ADV", "backoff");
@@ -394,24 +337,18 @@ class CounterModelAdversarialTest {
             slow.claim(ref);
             slow.release(ref, ReleaseRequest.retry("BOOM", "fail " + i));
         }
-        // retry 3 of attempt 1 -> 1s * 2^2 = 4s.
         Duration deepDelay = Duration.between(Instant.now(), hot(ref).getNextRetryAt());
         assertTrue(deepDelay.toMillis() > 3_000, "backoff has grown by the third retry, was " + deepDelay);
 
         slow.claim(ref);
-        slow.release(ref, ReleaseRequest.retry("BOOM", "final"));   // exhausts
+        slow.release(ref, ReleaseRequest.retry("BOOM", "final"));
         slow.rerun(ref);
         slow.claim(ref);
         slow.release(ref, ReleaseRequest.retry("BOOM", "attempt 2, retry 1"));
 
-        // retry 1 of attempt 2 -> back to the base delay. Keyed off attempt_count it would still
-        // be deep in the curve, which is the inflation D33 removes.
         Duration freshDelay = Duration.between(Instant.now(), hot(ref).getNextRetryAt());
-        assertTrue(freshDelay.toMillis() <= 1_000,
-                "a new attempt must restart the curve at base, was " + freshDelay);
+        assertTrue(freshDelay.toMillis() <= 1_000, "a new attempt must restart the curve at base, was " + freshDelay);
     }
-
-    // ---- the load-bearing history-key claim -------------------------------
 
     @Test
     void historyFromBeforeAndAfterARerunCoexistsInsteadOfBeingOverwritten() {
@@ -419,13 +356,12 @@ class CounterModelAdversarialTest {
         TaskRef ref = new TaskRef("ADV", "history-key");
         node1.enqueue(ref);
 
-        // Attempt 1: executions (1,0) and (1,1).
         for (int retry = 0; retry <= 1; retry++) {
             node1.claim(ref);
             AttemptCounters c = node1.counters(ref);
             assertEquals(new AttemptCounters(1, retry), c);
-            writer.record(new HistoryEvent(ref, c.attemptCount(), c.retryCount(), HistoryEventType.STARTED,
-                    null, Instant.now(), "attempt1-exec" + retry));
+            writer.record(new HistoryEvent(ref, c.attemptCount(), c.retryCount(), HistoryEventType.STARTED, null,
+                    Instant.now(), "attempt1-exec" + retry));
             node1.release(ref, ReleaseRequest.retry("BOOM", "fail"));
         }
         node1.claim(ref);
@@ -438,29 +374,20 @@ class CounterModelAdversarialTest {
         writer.record(new HistoryEvent(ref, afterRerun.attemptCount(), afterRerun.retryCount(),
                 HistoryEventType.STARTED, null, Instant.now(), "attempt2-exec0"));
 
-        // This is the whole reason the PK had to widen with the reset: under the old single-counter
-        // key, attempt 2's reset-to-0 execution would have had the same key as (1, 0) and silently
-        // overwritten it. Both must survive, with their own details.
         List<TmAttemptHistoryEntity> rows = attemptHistoryRepository.findAll().stream()
-                .filter(r -> r.getTaskId().equals("history-key"))
-                .toList();
+                .filter(r -> r.getTaskId().equals("history-key")).toList();
         assertEquals(3, rows.size(), "three distinct executions, three rows");
         assertEquals(1, rows.stream().filter(r -> r.getAttemptCount() == 1 && r.getRetryCount() == 0).count());
         assertEquals(1, rows.stream().filter(r -> r.getAttemptCount() == 1 && r.getRetryCount() == 1).count());
         assertEquals(1, rows.stream().filter(r -> r.getAttemptCount() == 2 && r.getRetryCount() == 0).count());
 
-        // node_id is stamped per event (AttemptHistoryWriter's STARTED insert deliberately writes
-        // no detail), so it is what proves the (1, 0) row is still its own row rather than attempt
-        // 2's write landing on top of it.
-        TmAttemptHistoryEntity preRerun = rows.stream()
-                .filter(r -> r.getAttemptCount() == 1 && r.getRetryCount() == 0).findFirst().orElseThrow();
+        TmAttemptHistoryEntity preRerun = rows.stream().filter(r -> r.getAttemptCount() == 1 && r.getRetryCount() == 0)
+                .findFirst().orElseThrow();
         assertEquals("attempt1-exec0", preRerun.getNodeId(),
                 "the pre-rerun row must still be its own row, not overwritten by attempt 2's (2, 0) write");
-        assertEquals("attempt2-exec0", rows.stream()
-                .filter(r -> r.getAttemptCount() == 2 && r.getRetryCount() == 0).findFirst().orElseThrow().getNodeId());
+        assertEquals("attempt2-exec0", rows.stream().filter(r -> r.getAttemptCount() == 2 && r.getRetryCount() == 0)
+                .findFirst().orElseThrow().getNodeId());
     }
-
-    // ---- cross-node visibility -------------------------------------------
 
     @Test
     void bothCountersAreReadTheSameWayByEveryNode() {
@@ -471,23 +398,10 @@ class CounterModelAdversarialTest {
         makeStealable(ref);
         assertEquals(ClaimOutcome.WON, node2.claim(ref));
 
-        // Counters live on the row, not in either engine's memory.
         assertEquals(new AttemptCounters(1, 1), node1.counters(ref));
         assertEquals(new AttemptCounters(1, 1), node2.counters(ref));
     }
 
-    // ---- genuine concurrency ----------------------------------------------
-
-    /**
-     * Runs outside the test-managed transaction so each thread's commit is real and
-     * visible to the others — otherwise they would all sit behind the same uncommitted
-     * connection and the race would not exist.
-     *
-     * <p>Every {@code claim} is therefore wrapped in a transaction of its own here.
-     * {@code ClaimStrategy} opens none: the caller owns that boundary (in production the
-     * engine does, via {@code TransactionRunner}), which is what lets a terminal transition
-     * and the consumer's {@code onTerminal} commit as one unit.
-     */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentReclaimersBillTheDeadExecutionExactlyOnce() throws Exception {
@@ -499,8 +413,7 @@ class CounterModelAdversarialTest {
 
             int contenders = 8;
             List<MultiNodeTaskLedger> nodes = java.util.stream.IntStream.range(0, contenders)
-                    .mapToObj(i -> ledgerFor("racer-" + i, 3))
-                    .toList();
+                    .mapToObj(i -> ledgerFor("racer-" + i, 3)).toList();
 
             ExecutorService pool = Executors.newFixedThreadPool(contenders);
             CountDownLatch go = new CountDownLatch(1);
@@ -510,7 +423,6 @@ class CounterModelAdversarialTest {
                 for (MultiNodeTaskLedger n : nodes) {
                     futures.add(pool.submit(() -> {
                         go.await();
-                        // Each racer supplies its own boundary, exactly as the engine would.
                         ClaimOutcome outcome = new TransactionTemplate(transactionManager)
                                 .execute(status -> n.claim(ref));
                         if (outcome == ClaimOutcome.WON) {
@@ -534,7 +446,6 @@ class CounterModelAdversarialTest {
             assertEquals(1, hot(ref).getAttemptCount());
             assertNotNull(hot(ref).getNodeId());
         } finally {
-            // This test commits for real, so it cleans up after itself.
             transactionTemplate.executeWithoutResult(status -> {
                 inFlightRepository.deleteByTaskTypeAndTaskId(ref.taskType(), ref.taskId());
                 taskRepository.findById(new TaskId(ref.taskType(), ref.taskId())).ifPresent(taskRepository::delete);

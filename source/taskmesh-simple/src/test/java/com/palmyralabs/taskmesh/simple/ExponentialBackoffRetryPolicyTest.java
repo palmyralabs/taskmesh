@@ -18,7 +18,6 @@ class ExponentialBackoffRetryPolicyTest {
         Instant next = policy.nextRetryAt(3);
         Instant after = Instant.now();
 
-        // attempt 3 -> factor 4 -> 8 minutes
         assertThat(next).isBetween(before.plus(Duration.ofMinutes(8)), after.plus(Duration.ofMinutes(8)));
     }
 
@@ -28,7 +27,7 @@ class ExponentialBackoffRetryPolicyTest {
 
         Instant now = Instant.now();
         for (int i = 0; i < 50; i++) {
-            Instant next = policy.nextRetryAt(3); // undelayed factor -> 8 minutes upper bound
+            Instant next = policy.nextRetryAt(3);
             assertThat(next).isAfterOrEqualTo(now.minusSeconds(1));
             assertThat(next).isBefore(now.plus(Duration.ofMinutes(8)).plusSeconds(1));
         }
@@ -40,7 +39,7 @@ class ExponentialBackoffRetryPolicyTest {
 
         Instant now = Instant.now();
         for (int i = 0; i < 50; i++) {
-            Instant next = policy.nextRetryAt(3); // 8 minutes -> [4, 8] minutes
+            Instant next = policy.nextRetryAt(3);
             assertThat(next).isAfterOrEqualTo(now.plus(Duration.ofMinutes(4)).minusSeconds(1));
             assertThat(next).isBefore(now.plus(Duration.ofMinutes(8)).plusSeconds(1));
         }
@@ -51,7 +50,7 @@ class ExponentialBackoffRetryPolicyTest {
         var policy = new ExponentialBackoffRetryPolicy(10, Duration.ofMinutes(2), Duration.ofMinutes(5), Jitter.FULL);
 
         Instant now = Instant.now();
-        Instant next = policy.nextRetryAt(10); // factor huge -> capped at 5 minutes
+        Instant next = policy.nextRetryAt(10);
         assertThat(next).isBefore(now.plus(Duration.ofMinutes(5)).plusSeconds(1));
     }
 }

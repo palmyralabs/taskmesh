@@ -6,24 +6,8 @@ import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.Set;
 
-/**
- * Each partition's share of this node's in-flight window, for one promotion pass (2026-12-02).
- *
- * <ul>
- * <li><b>target</b> = what the partition drains in the window's high horizon
- *     ({@code rate x seconds}, 40 s x X), never below {@link #FLOOR}. An
- *     absolute amount, not a share: one slow partition gets a small target even when it is the
- *     only one measured. A partition whose rate is not known yet has no target.</li>
- * <li><b>counted</b>: rows beyond a partition's target do not count towards the window, so slow
- *     stock cannot hold the node "full" while other partitions have work.</li>
- * <li><b>excluded</b>: a partition at its target, or held (paused) — the next select skips it.</li>
- * <li><b>room</b>: what a partition may still take in this pass.</li>
- * </ul>
- * Updated as the pass writes rows, so later runs see the earlier ones.
- */
 final class PromotionTargets {
 
-    /** The least target a measured partition gets (two of the four running slots once assumed per partition). */
     static final int FLOOR = 8;
 
     private final Map<String, Long> inFlight;
@@ -31,8 +15,8 @@ final class PromotionTargets {
     private final Set<String> held;
     private final String taskType;
 
-    PromotionTargets(String taskType, Map<String, Long> inFlight, PartitionDrainRates rates,
-                     double horizonSeconds, Set<String> held) {
+    PromotionTargets(String taskType, Map<String, Long> inFlight, PartitionDrainRates rates, double horizonSeconds,
+            Set<String> held) {
         this.taskType = taskType;
         this.inFlight = new HashMap<>(inFlight);
         this.held = held;
@@ -54,12 +38,10 @@ final class PromotionTargets {
         return PartitionDrainRates.key(taskType, partition);
     }
 
-    /** All rows in flight here, whatever their partition. */
     long raw() {
         return inFlight.values().stream().mapToLong(Long::longValue).sum();
     }
 
-    /** Rows that count towards the window: each partition up to its target. */
     long counted() {
         long n = 0;
         for (Map.Entry<String, Long> e : inFlight.entrySet()) {
@@ -69,19 +51,16 @@ final class PromotionTargets {
         return n;
     }
 
-    /** Partitions of this task type the next select must skip: held, or at their target. */
     Set<String> excluded() {
         Set<String> out = new HashSet<>(held);
         out.addAll(full());
         return out;
     }
 
-    /** Held (paused) partitions: skipped by every run, run 7 included. */
     Set<String> held() {
         return held;
     }
 
-    /** Partitions of this task type at their target (held ones aside). */
     Set<String> full() {
         Set<String> out = new HashSet<>();
         for (Map.Entry<String, Long> e : target.entrySet()) {
@@ -93,19 +72,16 @@ final class PromotionTargets {
         return out;
     }
 
-    /** What a partition of this task type may still take; unlimited while its rate is unknown. */
     long room(String partition) {
         Long t = target.get(key(partition));
         return t == null ? Long.MAX_VALUE : Math.max(0, t - inFlight.getOrDefault(key(partition), 0L));
     }
 
-    /** Replaces the counts with a fresh measurement (after a chunk was partly lost to a peer). */
     void refresh(Map<String, Long> measured) {
         inFlight.clear();
         inFlight.putAll(measured);
     }
 
-    /** Rows just written for a partition of this task type. */
     void added(String partition, int rows) {
         inFlight.merge(key(partition), (long) rows, Long::sum);
     }

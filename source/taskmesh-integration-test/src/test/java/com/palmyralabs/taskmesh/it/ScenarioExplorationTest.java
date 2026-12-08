@@ -23,25 +23,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/**
- * Adversarial scenarios — deliberately trying to break the engine end-to-end
- * against H2: retry/backoff, exhaustion, pause gating, concurrent duplicate
- * enqueue, and high-volume churn.
- *
- * <p>Isolated on its own H2 database — see {@link EngineEndToEndTest}'s Javadoc for why a bare
- * {@code @SpringBootTest} here would otherwise share Spring's cached context (and hence the live
- * {@code engine} bean) with that class, causing intermittent cross-test interference.
- */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:scenariodb;DB_CLOSE_DELAY=-1"
-})
+@SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:scenariodb;DB_CLOSE_DELAY=-1" })
 class ScenarioExplorationTest {
 
-    @Autowired private TaskMeshEngine engine;
-    @Autowired private TmTaskRepository taskRepository;
-    @Autowired private TmIncidentRepository incidentRepository;
-    @Autowired private TaskmeshTestApp.FlakyProcessor flaky;
-    @Autowired private TaskmeshTestApp.CountingProcessor counting;
+    @Autowired
+    private TaskMeshEngine engine;
+    @Autowired
+    private TmTaskRepository taskRepository;
+    @Autowired
+    private TmIncidentRepository incidentRepository;
+    @Autowired
+    private TaskmeshTestApp.FlakyProcessor flaky;
+    @Autowired
+    private TaskmeshTestApp.CountingProcessor counting;
 
     @Test
     void flakyTaskRetriesTwiceThenCompletes() {
@@ -49,9 +43,6 @@ class ScenarioExplorationTest {
         engine.enqueue(ref);
 
         awaitStatus(ref, TaskStatus.COMPLETED, Duration.ofSeconds(30));
-        // at-least-once: the retry path drives it to success (>= 2 failures then a success). Exact
-        // counts aren't guaranteed — under contention a task can be executed/requeued more than the
-        // minimum, so these are lower bounds, not equalities.
         assertTrue(flaky.attempts("flaky-1") >= 3, "at least 2 failures then a success");
         assertEquals(1, taskRow(ref).getAttemptCount(), "no operator rerun happened, so it stays attempt 1 (D33)");
         assertTrue(taskRow(ref).getRetryCount() >= 2, "at least the 2 retries recorded on the inner counter");
@@ -63,8 +54,8 @@ class ScenarioExplorationTest {
         engine.enqueue(ref);
 
         awaitStatus(ref, TaskStatus.FAILED, Duration.ofSeconds(30));
-        assertTrue(incidentRepository.findFirstByTaskTypeAndTaskIdAndResolvedAtIsNull("RETRYFAIL", "exhaust-1").isPresent(),
-                "retry-exhaustion must open an incident");
+        assertTrue(incidentRepository.findFirstByTaskTypeAndTaskIdAndResolvedAtIsNull("RETRYFAIL", "exhaust-1")
+                .isPresent(), "retry-exhaustion must open an incident");
     }
 
     @Test
@@ -74,8 +65,6 @@ class ScenarioExplorationTest {
             TaskRef ref = new TaskRef("OK", "paused-1");
             engine.enqueue(ref);
 
-            // Documented contract (docs/schema.md): while paused the poller stops
-            // claiming new work — so this must NOT complete until we resume.
             sleep(Duration.ofSeconds(4));
             TmTaskEntity row = taskRepository.findById(new TaskId("OK", "paused-1")).orElseThrow();
             assertEquals(TaskStatus.QUEUED, row.getStatus(),
@@ -108,9 +97,6 @@ class ScenarioExplorationTest {
         assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS), "enqueue threads finished");
 
         awaitStatus(ref, TaskStatus.COMPLETED, Duration.ofSeconds(15));
-        // taskmesh is at-least-once, not exactly-once (D4/D11) — a same-id enqueue racing a
-        // completion may run more than once; idempotency is the processor's job. What the
-        // engine MUST guarantee: a single durable ledger row that ends COMPLETED, uncorrupted.
         assertTrue(counting.count("dup-1") >= 1, "processed at least once");
         assertEquals(TaskStatus.COMPLETED, taskRow(ref).getStatus(), "exactly one ledger row, ending COMPLETED");
     }
@@ -122,11 +108,8 @@ class ScenarioExplorationTest {
             engine.enqueue(new TaskRef("OK", "vol-" + i));
         }
         await(() -> taskRepository.findByTaskTypeAndStatus("OK", TaskStatus.COMPLETED).stream()
-                        .filter(t -> t.getTaskId().startsWith("vol-")).count() == n,
-                Duration.ofSeconds(60));
+                .filter(t -> t.getTaskId().startsWith("vol-")).count() == n, Duration.ofSeconds(60));
     }
-
-    // ---- helpers ----
 
     private TmTaskEntity taskRow(TaskRef ref) {
         return taskRepository.findById(new TaskId(ref.taskType(), ref.taskId())).orElseThrow();

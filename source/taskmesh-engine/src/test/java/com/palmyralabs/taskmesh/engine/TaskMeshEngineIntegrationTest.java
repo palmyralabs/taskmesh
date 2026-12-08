@@ -34,11 +34,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end: TaskMeshEngine wired entirely against taskmesh-testkit fakes,
- * no real infra. Exercises enqueue()'s direct push path and, for retries,
- * the engine-owned poller (D22/D25).
- */
 class TaskMeshEngineIntegrationTest {
 
     record GreetingPayload(String name) {
@@ -48,8 +43,8 @@ class TaskMeshEngineIntegrationTest {
     void completesASimpleTaskEndToEnd() throws Exception {
         NodeInfoProvider nodeInfoProvider = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(
-                store, nodeInfoProvider, new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
+        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(store, nodeInfoProvider,
+                new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
         InMemoryHeartbeatStrategy heartbeatStrategy = new InMemoryHeartbeatStrategy(claimStrategy);
         InMemoryTaskLedger taskLedger = new InMemoryTaskLedger(store);
         InMemoryHistoryWriter historyWriter = new InMemoryHistoryWriter();
@@ -79,28 +74,20 @@ class TaskMeshEngineIntegrationTest {
             }
         };
 
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(List.of(processor))
-                .claimStrategy(claimStrategy)
-                .heartbeatStrategy(heartbeatStrategy)
-                .taskLedger(taskLedger)
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(pauseController)
-                .historyWriter(historyWriter)
-                .auditEventSink(auditEventSink)
-                .incidentStore(incidentStore)
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(nodeInfoProvider)
+                .processors(List.of(processor)).claimStrategy(claimStrategy).heartbeatStrategy(heartbeatStrategy)
+                .taskLedger(taskLedger).backlogPromoter(new InMemoryBacklogPromoter()).pauseController(pauseController)
+                .historyWriter(historyWriter).auditEventSink(auditEventSink).incidentStore(incidentStore)
                 .metricsReporter(metricsReporter)
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(payloadStore))
-                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).build())
-                .build();
+                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).build()).build();
 
         TaskRef taskRef = new TaskRef("GREETING", "t1");
         payloadStore.store(taskRef, new GreetingPayload("Ada"));
 
         engine.start();
         try {
-            engine.enqueue(taskRef); // direct push into regularArray, no poll wait needed
+            engine.enqueue(taskRef);
             assertTrue(completed.await(5, TimeUnit.SECONDS));
             waitUntil(() -> historyWriter.events().stream().anyMatch(e -> e.type() == HistoryEventType.COMPLETED));
         } finally {
@@ -116,8 +103,8 @@ class TaskMeshEngineIntegrationTest {
     void exhaustsRetriesAndOpensIncident() throws Exception {
         NodeInfoProvider nodeInfoProvider = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(
-                store, nodeInfoProvider, new FixedDelayRetryPolicy(2, Duration.ZERO));
+        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(store, nodeInfoProvider,
+                new FixedDelayRetryPolicy(2, Duration.ZERO));
         InMemoryHeartbeatStrategy heartbeatStrategy = new InMemoryHeartbeatStrategy(claimStrategy);
         InMemoryTaskLedger taskLedger = new InMemoryTaskLedger(store);
         InMemoryHistoryWriter historyWriter = new InMemoryHistoryWriter();
@@ -142,30 +129,19 @@ class TaskMeshEngineIntegrationTest {
             }
         };
 
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(List.of(processor))
-                .claimStrategy(claimStrategy)
-                .heartbeatStrategy(heartbeatStrategy)
-                .taskLedger(taskLedger)
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(pauseController)
-                .historyWriter(historyWriter)
-                .auditEventSink(auditEventSink)
-                .incidentStore(incidentStore)
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(nodeInfoProvider)
+                .processors(List.of(processor)).claimStrategy(claimStrategy).heartbeatStrategy(heartbeatStrategy)
+                .taskLedger(taskLedger).backlogPromoter(new InMemoryBacklogPromoter()).pauseController(pauseController)
+                .historyWriter(historyWriter).auditEventSink(auditEventSink).incidentStore(incidentStore)
                 .metricsReporter(metricsReporter)
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(payloadStore))
-                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).build())
-                .build();
+                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).build()).build();
 
         TaskRef taskRef = new TaskRef("FAIL", "t1");
         payloadStore.store(taskRef, new GreetingPayload("x"));
 
         engine.start();
         try {
-            // First attempt via enqueue()'s direct push; the 2nd/3rd (retry) attempts
-            // are only rediscovered by the engine's own poller (1s interval here).
-            // maxAttempts=2 means the 3rd attempt is escalated to EXHAUSTED.
             engine.enqueue(taskRef);
             waitUntil(() -> !incidentStore.openIncidents().isEmpty());
         } finally {
@@ -182,8 +158,8 @@ class TaskMeshEngineIntegrationTest {
     void adjustPoolSizeResizesWithinBuiltCeilingAndIgnoresOutOfRangeRequests() throws Exception {
         NodeInfoProvider nodeInfoProvider = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(
-                store, nodeInfoProvider, new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
+        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(store, nodeInfoProvider,
+                new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
         InMemoryHeartbeatStrategy heartbeatStrategy = new InMemoryHeartbeatStrategy(claimStrategy);
         InMemoryTaskLedger taskLedger = new InMemoryTaskLedger(store);
 
@@ -198,21 +174,14 @@ class TaskMeshEngineIntegrationTest {
             }
         };
 
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(List.of(processor))
-                .claimStrategy(claimStrategy)
-                .heartbeatStrategy(heartbeatStrategy)
-                .taskLedger(taskLedger)
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(new InMemoryPauseController())
-                .historyWriter(new InMemoryHistoryWriter())
-                .auditEventSink(new InMemoryAuditEventSink())
-                .incidentStore(new InMemoryIncidentStore())
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(nodeInfoProvider)
+                .processors(List.of(processor)).claimStrategy(claimStrategy).heartbeatStrategy(heartbeatStrategy)
+                .taskLedger(taskLedger).backlogPromoter(new InMemoryBacklogPromoter())
+                .pauseController(new InMemoryPauseController()).historyWriter(new InMemoryHistoryWriter())
+                .auditEventSink(new InMemoryAuditEventSink()).incidentStore(new InMemoryIncidentStore())
                 .metricsReporter(new InMemoryMetricsReporter())
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(new InMemoryPayloadStore()))
-                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(8).queryIntervalSeconds(1).build())
-                .build();
+                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(8).queryIntervalSeconds(1).build()).build();
 
         assertEquals(8, engine.currentPoolSize());
 
@@ -221,20 +190,15 @@ class TaskMeshEngineIntegrationTest {
 
         engine.adjustPoolSize(6);
         assertEquals(6, engine.currentPoolSize());
-        // Growing with an empty queue must still start the workers (2026-12-03): work bypasses
-        // execute(), so a worker not started on the resize would never start.
         assertEquals(6, liveWorkers("taskmesh-node-1-worker-", 6), "live worker threads after growing 3 -> 6");
 
-        // above the built ceiling (8) clamps down to it, not rejected/ignored
         engine.adjustPoolSize(100);
         assertEquals(8, engine.currentPoolSize());
 
-        // below 1 clamps up to 1, never zero
         engine.adjustPoolSize(0);
         assertEquals(1, engine.currentPoolSize());
     }
 
-    /** Live threads whose name starts with {@code prefix}, waiting up to 3 s for the count to reach {@code expected}. */
     private static int liveWorkers(String prefix, int expected) throws InterruptedException {
         long until = System.currentTimeMillis() + 3000;
         int n;
@@ -253,8 +217,8 @@ class TaskMeshEngineIntegrationTest {
     void queuedAndActiveTaskCountsReflectInMemoryLoad() throws Exception {
         NodeInfoProvider nodeInfoProvider = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(
-                store, nodeInfoProvider, new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
+        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(store, nodeInfoProvider,
+                new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
         InMemoryPayloadStore payloadStore = new InMemoryPayloadStore();
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger finished = new AtomicInteger();
@@ -276,25 +240,18 @@ class TaskMeshEngineIntegrationTest {
             }
         };
 
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(List.of(processor))
-                .claimStrategy(claimStrategy)
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(nodeInfoProvider)
+                .processors(List.of(processor)).claimStrategy(claimStrategy)
                 .heartbeatStrategy(new InMemoryHeartbeatStrategy(claimStrategy))
-                .taskLedger(new InMemoryTaskLedger(store))
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(new InMemoryPauseController())
-                .historyWriter(new InMemoryHistoryWriter())
-                .auditEventSink(new InMemoryAuditEventSink())
-                .incidentStore(new InMemoryIncidentStore())
+                .taskLedger(new InMemoryTaskLedger(store)).backlogPromoter(new InMemoryBacklogPromoter())
+                .pauseController(new InMemoryPauseController()).historyWriter(new InMemoryHistoryWriter())
+                .auditEventSink(new InMemoryAuditEventSink()).incidentStore(new InMemoryIncidentStore())
                 .metricsReporter(new InMemoryMetricsReporter())
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(payloadStore))
-                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(1).queryIntervalSeconds(1).build())
-                .build();
+                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(1).queryIntervalSeconds(1).build()).build();
 
         engine.start();
         try {
-            // settle first: right after start() a worker can briefly report busy
             waitUntil(() -> engine.activeTaskCount() == 0 && engine.queuedTaskCount() == 0);
 
             for (int i = 1; i <= 3; i++) {
@@ -302,7 +259,6 @@ class TaskMeshEngineIntegrationTest {
                 payloadStore.store(ref, new GreetingPayload("x"));
                 engine.enqueue(ref);
             }
-            // one worker thread: the first task runs and blocks, the other two wait in memory
             waitUntil(() -> engine.activeTaskCount() == 1 && engine.queuedTaskCount() == 2);
 
             release.countDown();
@@ -314,13 +270,6 @@ class TaskMeshEngineIntegrationTest {
         }
     }
 
-    /**
-     * Promotion is upstream of claiming, so a paused cluster must not keep creating
-     * hot rows either. Without the check in {@code promoteBacklogOnce()}, a throttling
-     * promoter would go on filling its in-flight window from a backlog that nobody is
-     * draining — the one thing the window exists to prevent — and the poller's own
-     * pause check would not stop it, because they run on separate schedulers.
-     */
     @Test
     void aPausedClusterPromotesNoBacklog() throws Exception {
         CountingBacklogPromoter promoter = new CountingBacklogPromoter();
@@ -330,7 +279,6 @@ class TaskMeshEngineIntegrationTest {
         TaskMeshEngine engine = engineWithPromoter(promoter, pauseController);
         engine.start();
         try {
-            // Several promotion cycles' worth of wall clock at a 1s backlog interval.
             Thread.sleep(2_500);
             assertEquals(0, promoter.calls.get(),
                     "a paused cluster must not promote — promotion is upstream of the claim the pause is meant to stop");
@@ -343,13 +291,12 @@ class TaskMeshEngineIntegrationTest {
         assertTrue(promoter.calls.get() > 0, "and promotion must resume once the pause is lifted");
     }
 
-    /** Minimal engine whose only interesting wiring is the promoter and the pause controller. */
     private static TaskMeshEngine engineWithPromoter(CountingBacklogPromoter promoter,
-                                                      InMemoryPauseController pauseController) {
+            InMemoryPauseController pauseController) {
         NodeInfoProvider nodeInfoProvider = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(
-                store, nodeInfoProvider, new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
+        InMemoryClaimStrategy claimStrategy = new InMemoryClaimStrategy(store, nodeInfoProvider,
+                new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
         TaskProcessor processor = new TaskProcessor() {
             @Override
             public String taskType() {
@@ -360,29 +307,18 @@ class TaskMeshEngineIntegrationTest {
             public void process(TaskContext ctx) {
             }
         };
-        return TaskMeshEngine.builder()
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(List.of(processor))
-                .claimStrategy(claimStrategy)
-                .heartbeatStrategy(new InMemoryHeartbeatStrategy(claimStrategy))
-                .taskLedger(new InMemoryTaskLedger(store))
-                .backlogPromoter(promoter)
-                .pauseController(pauseController)
-                .historyWriter(new InMemoryHistoryWriter())
-                .auditEventSink(new InMemoryAuditEventSink())
-                .incidentStore(new InMemoryIncidentStore())
-                .metricsReporter(new InMemoryMetricsReporter())
+        return TaskMeshEngine.builder().nodeInfoProvider(nodeInfoProvider).processors(List.of(processor))
+                .claimStrategy(claimStrategy).heartbeatStrategy(new InMemoryHeartbeatStrategy(claimStrategy))
+                .taskLedger(new InMemoryTaskLedger(store)).backlogPromoter(promoter).pauseController(pauseController)
+                .historyWriter(new InMemoryHistoryWriter()).auditEventSink(new InMemoryAuditEventSink())
+                .incidentStore(new InMemoryIncidentStore()).metricsReporter(new InMemoryMetricsReporter())
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(new InMemoryPayloadStore()))
-                .schedulingConfig(SchedulingConfig.builder()
-                        .queryIntervalSeconds(1)
-                        .backlogIntervalSeconds(1)
-                        .build())
+                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).backlogIntervalSeconds(1).build())
                 .build();
     }
 
     static final class CountingBacklogPromoter implements BacklogPromoter {
         final AtomicInteger calls = new AtomicInteger();
-        /** Throw on this call number (1-based); 0 = never throw. */
         volatile int throwOnCall;
 
         @Override
@@ -399,19 +335,10 @@ class TaskMeshEngineIntegrationTest {
         }
     }
 
-    /**
-     * A throwing promoter must not retire the promotion schedule.
-     *
-     * <p>{@code scheduleWithFixedDelay} suppresses all subsequent executions once its task throws,
-     * and the exception is captured into a {@code ScheduledFuture} nobody inspects — no handler
-     * fires, nothing is logged, and the scheduler thread stays alive and idle. Observed for real
-     * against Postgres: two of three nodes' promoters took one duplicate-key collision and never
-     * promoted again for the life of the JVM. The only symptom was a slow queue.
-     */
     @Test
     void aThrowingPromoterDoesNotRetireThePromotionSchedule() throws Exception {
         CountingBacklogPromoter promoter = new CountingBacklogPromoter();
-        promoter.throwOnCall = 1;   // fail the very first cycle
+        promoter.throwOnCall = 1;
 
         TaskMeshEngine engine = engineWithPromoter(promoter, new InMemoryPauseController());
         engine.start();

@@ -24,18 +24,11 @@ import java.time.Instant;
 @NoArgsConstructor
 public class TmIncidentEntity {
 
-    /**
-     * {@code IDENTITY} generation isn't supported inside an {@code @IdClass}
-     * composite key — {@code SEQUENCE} is, and doubles as the "id stays
-     * globally unique across partitions" mechanism a physically-partitioned
-     * table needs (D32).
-     */
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "tm_incident_seq")
     @SequenceGenerator(name = "tm_incident_seq", sequenceName = "tm_incident_id_seq", allocationSize = 1)
     private Long id;
 
-    /** Caller-supplied (via the task's {@code TaskRef}) — required, part of the PK (D32). */
     @Id
     @Column(name = "partition_key", nullable = false, length = 255)
     private String partitionKey;

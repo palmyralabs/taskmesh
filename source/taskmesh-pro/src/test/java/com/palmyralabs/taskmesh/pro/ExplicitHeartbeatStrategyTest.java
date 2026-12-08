@@ -14,7 +14,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** BATCH profile's active-hang-detection HeartbeatStrategy (D28/infra-implementations.md Variant A). */
 class ExplicitHeartbeatStrategyTest {
 
     private static class RecordingIncidentStore implements IncidentStore {
@@ -44,7 +43,8 @@ class ExplicitHeartbeatStrategyTest {
         }
 
         @Override
-        public com.palmyralabs.taskmesh.api.ReleaseOutcome release(TaskRef taskRef, com.palmyralabs.taskmesh.api.ReleaseRequest request) {
+        public com.palmyralabs.taskmesh.api.ReleaseOutcome release(TaskRef taskRef,
+                com.palmyralabs.taskmesh.api.ReleaseRequest request) {
             throw new UnsupportedOperationException();
         }
     }
@@ -53,7 +53,8 @@ class ExplicitHeartbeatStrategyTest {
     void firstCheckpointNeverFlagsAnIncident() {
         FixedClaimStrategy claimStrategy = new FixedClaimStrategy();
         RecordingIncidentStore incidentStore = new RecordingIncidentStore();
-        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore, Duration.ofMillis(50));
+        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore,
+                Duration.ofMillis(50));
 
         assertEquals(RenewOutcome.RENEWED, strategy.onCheckpoint(new TaskRef("T", "1")));
         assertTrue(incidentStore.opened.isEmpty(), "no prior checkpoint to compare against — nothing to flag");
@@ -63,7 +64,8 @@ class ExplicitHeartbeatStrategyTest {
     void gapUnderThresholdDoesNotFlag() throws InterruptedException {
         FixedClaimStrategy claimStrategy = new FixedClaimStrategy();
         RecordingIncidentStore incidentStore = new RecordingIncidentStore();
-        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore, Duration.ofSeconds(10));
+        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore,
+                Duration.ofSeconds(10));
         TaskRef ref = new TaskRef("T", "2");
 
         strategy.onCheckpoint(ref);
@@ -77,7 +79,8 @@ class ExplicitHeartbeatStrategyTest {
     void gapOverThresholdOpensAnIncidentButStillRenews() throws InterruptedException {
         FixedClaimStrategy claimStrategy = new FixedClaimStrategy();
         RecordingIncidentStore incidentStore = new RecordingIncidentStore();
-        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore, Duration.ofMillis(20));
+        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore,
+                Duration.ofMillis(20));
         TaskRef ref = new TaskRef("T", "3");
 
         strategy.onCheckpoint(ref);
@@ -93,19 +96,19 @@ class ExplicitHeartbeatStrategyTest {
     void lostRenewalClearsTrackingForThatRef() throws InterruptedException {
         FixedClaimStrategy claimStrategy = new FixedClaimStrategy();
         RecordingIncidentStore incidentStore = new RecordingIncidentStore();
-        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore, Duration.ofMillis(20));
+        ExplicitHeartbeatStrategy strategy = new ExplicitHeartbeatStrategy(claimStrategy, incidentStore,
+                Duration.ofMillis(20));
         TaskRef ref = new TaskRef("T", "4");
 
         strategy.onCheckpoint(ref);
         claimStrategy.nextOutcome = RenewOutcome.LOST;
         strategy.onCheckpoint(ref);
 
-        // A later, unrelated checkpoint for the same ref (e.g. a stale caller still holding a reference) must not
-        // be compared against the pre-loss timestamp and spuriously flag a huge gap.
         claimStrategy.nextOutcome = RenewOutcome.RENEWED;
         Thread.sleep(60);
         strategy.onCheckpoint(ref);
 
-        assertTrue(incidentStore.opened.isEmpty(), "tracking must reset after ownership is lost, not compare across an ownership boundary");
+        assertTrue(incidentStore.opened.isEmpty(),
+                "tracking must reset after ownership is lost, not compare across an ownership boundary");
     }
 }

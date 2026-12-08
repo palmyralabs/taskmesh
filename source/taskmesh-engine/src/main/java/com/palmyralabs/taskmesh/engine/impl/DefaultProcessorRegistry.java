@@ -7,12 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Always in-memory — task_type -> TaskProcessor is a construction-time
- * wiring concern, never persistence-backed, so there's no infra variant of
- * this interface (unlike ClaimStrategy/HistoryWriter/etc.). Refuses to
- * construct on a duplicate task_type (D7 — fail loud, not silent).
- */
 public class DefaultProcessorRegistry implements ProcessorRegistry {
 
     private final Map<String, TaskProcessor> processors = new ConcurrentHashMap<>();

@@ -15,10 +15,8 @@ import com.palmyralabs.taskmesh.api.RenewOutcome;
 import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.api.TransactionRunner;
 
-/** Lease renewal on checkpoint is throttled by renewIntervalMillis; 0 keeps renew-on-every-checkpoint. */
 class DefaultTaskContextRenewalTest {
 
-    /** Counts renewals and answers with a settable outcome. */
     private static final class CountingHeartbeat implements HeartbeatStrategy {
         final AtomicInteger renewals = new AtomicInteger();
         volatile RenewOutcome outcome = RenewOutcome.RENEWED;
@@ -48,8 +46,8 @@ class DefaultTaskContextRenewalTest {
     private final CountingHeartbeat heartbeat = new CountingHeartbeat();
 
     private DefaultTaskContext context(long renewIntervalMillis) {
-        return new DefaultTaskContext(new TaskRef("T", "t-1", "p"), new AttemptCounters(1, 0), ref -> null,
-                heartbeat, NEVER_PAUSED, () -> false, TransactionRunner.DIRECT, renewIntervalMillis);
+        return new DefaultTaskContext(new TaskRef("T", "t-1", "p"), new AttemptCounters(1, 0), ref -> null, heartbeat,
+                NEVER_PAUSED, () -> false, TransactionRunner.DIRECT, renewIntervalMillis);
     }
 
     @Test
@@ -58,7 +56,6 @@ class DefaultTaskContextRenewalTest {
         for (int i = 0; i < 20; i++) {
             ctx.checkpoint();
         }
-        // The claim counts as the first renewal, so 20 quick checkpoints renew nothing.
         assertEquals(0, heartbeat.renewals.get());
         assertTrue(ctx.isOwnershipValid());
     }

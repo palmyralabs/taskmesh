@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.max;
+
 import com.palmyralabs.taskmesh.max.entity.TmAuditEventEntity;
 import com.palmyralabs.taskmesh.max.repository.TmAuditEventRepository;
 

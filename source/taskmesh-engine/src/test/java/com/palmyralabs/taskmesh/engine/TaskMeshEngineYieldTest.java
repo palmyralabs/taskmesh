@@ -33,11 +33,6 @@ import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Yield on a graceful stop or cluster pause (2026-12-02): a {@link TaskInterruptedException}
- * with {@code yield = true}, confirmed by the engine being stopped or paused, hands the work
- * back without charging a retry; anything unconfirmed is an ordinary retry.
- */
 class TaskMeshEngineYieldTest {
 
     record NoPayload() {
@@ -46,14 +41,14 @@ class TaskMeshEngineYieldTest {
     private static final String TYPE = "YIELDING";
 
     private record Harness(TaskMeshEngine engine, InMemoryHistoryWriter history, InMemoryMetricsReporter metrics,
-                           InMemoryPauseController pause, InMemoryPayloadStore payloads) {
+            InMemoryPauseController pause, InMemoryPayloadStore payloads) {
     }
 
-    /** {@code body} gets the call number (1-based) and the context; throw to fail that attempt. */
     private Harness build(List<Integer> retryCounts, BiConsumer<Integer, TaskContext> body) {
         NodeInfoProvider node = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
-        InMemoryClaimStrategy claims = new InMemoryClaimStrategy(store, node, new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
+        InMemoryClaimStrategy claims = new InMemoryClaimStrategy(store, node,
+                new FixedDelayRetryPolicy(3, Duration.ofMillis(10)));
         InMemoryHistoryWriter history = new InMemoryHistoryWriter();
         InMemoryMetricsReporter metrics = new InMemoryMetricsReporter();
         InMemoryPauseController pause = new InMemoryPauseController();
@@ -70,18 +65,11 @@ class TaskMeshEngineYieldTest {
                 body.accept(retryCounts.size(), ctx);
             }
         };
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(node)
-                .processors(List.of(processor))
-                .claimStrategy(claims)
-                .heartbeatStrategy(new InMemoryHeartbeatStrategy(claims))
-                .taskLedger(new InMemoryTaskLedger(store))
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(pause)
-                .historyWriter(history)
-                .auditEventSink(new InMemoryAuditEventSink())
-                .incidentStore(new InMemoryIncidentStore())
-                .metricsReporter(metrics)
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(node).processors(List.of(processor))
+                .claimStrategy(claims).heartbeatStrategy(new InMemoryHeartbeatStrategy(claims))
+                .taskLedger(new InMemoryTaskLedger(store)).backlogPromoter(new InMemoryBacklogPromoter())
+                .pauseController(pause).historyWriter(history).auditEventSink(new InMemoryAuditEventSink())
+                .incidentStore(new InMemoryIncidentStore()).metricsReporter(metrics)
                 .payloadProviderFactory(new SingleProviderPayloadProviderFactory(payloads))
                 .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).shutdownWaitSeconds(5).build())
                 .build();

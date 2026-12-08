@@ -50,18 +50,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.time.Duration;
 import java.util.List;
 
-/**
- * Auto-configures a {@link TaskMeshEngine} bean and its collaborators for the
- * taskmesh-simple tier, given that the {@code Tm*Repository} beans already
- * exist somewhere (either from {@link TaskmeshJpaAutoConfiguration} or a
- * consumer's own JPA setup). Every collaborator bean is individually
- * {@code @ConditionalOnMissingBean}: a consuming app can override exactly one
- * piece and every other piece still gets its profile default ({@link
- * ProfileFactories}).
- *
- * <p>Requires the consuming app to define its own {@code List<TaskProcessor>}
- * bean — deliberately not auto-discovered.
- */
 @AutoConfiguration(after = TaskmeshJpaAutoConfiguration.class)
 @EnableConfigurationProperties(TaskmeshProperties.class)
 @ConditionalOnBean(TmTaskRepository.class)
@@ -78,8 +66,8 @@ public class TaskmeshEngineAutoConfiguration {
     @ConditionalOnMissingBean
     public RetryPolicy retryPolicy(TaskmeshProperties properties) {
         return new ExponentialBackoffRetryPolicy(properties.getMaxRetries(),
-                Duration.ofMinutes(properties.getBackoffBaseMinutes()), Duration.ofMinutes(properties.getBackoffCapMinutes()),
-                properties.getBackoffJitter());
+                Duration.ofMinutes(properties.getBackoffBaseMinutes()),
+                Duration.ofMinutes(properties.getBackoffCapMinutes()), properties.getBackoffJitter());
     }
 
     @Bean
@@ -106,7 +94,6 @@ public class TaskmeshEngineAutoConfiguration {
         return new JpaIncidentStore(repository);
     }
 
-    /** Only activates when exactly one {@link PayloadProvider} bean exists — multi-task_type apps must supply their own factory. */
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnSingleCandidate(PayloadProvider.class)
@@ -123,28 +110,19 @@ public class TaskmeshEngineAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(ClaimStrategy.class)
     public ClaimStrategy claimStrategy(TaskmeshProperties properties, TmTaskRepository taskRepository,
-            TmInFlightRepository inFlightRepository, @Qualifier("taskmeshTransactionTemplate") TransactionTemplate transactionTemplate,
+            TmInFlightRepository inFlightRepository,
+            @Qualifier("taskmeshTransactionTemplate") TransactionTemplate transactionTemplate,
             NodeInfoProvider nodeInfoProvider, RetryPolicy retryPolicy) {
         return ProfileFactories.claimStrategy(properties.getProfile(), properties, taskRepository, inFlightRepository,
                 transactionTemplate, nodeInfoProvider, retryPolicy);
     }
 
-    /**
-     * Same instance as {@link #claimStrategy} — {@code SimpleTaskLedger}/{@code MultiNodeTaskLedger}
-     * implement both, so Spring's by-type autowiring can't disambiguate the
-     * two beans on its own — every injection point below needs an explicit
-     * {@code @Qualifier} naming which bean, not just the interface type.
-     */
     @Bean
     @ConditionalOnMissingBean(TaskLedger.class)
     public TaskLedger taskLedger(@Qualifier("claimStrategy") ClaimStrategy claimStrategy) {
         return (TaskLedger) claimStrategy;
     }
 
-    /**
-     * This tier's {@code enqueue()} already creates the hot row eagerly, so
-     * the default here is a genuine no-op — see {@link NoopBacklogPromoter}.
-     */
     @Bean
     @ConditionalOnMissingBean(BacklogPromoter.class)
     public BacklogPromoter backlogPromoter() {
@@ -162,18 +140,10 @@ public class TaskmeshEngineAutoConfiguration {
     @ConditionalOnMissingBean(HistoryWriter.class)
     public HistoryWriter historyWriter(TaskmeshProperties properties, TmHistoryEventRepository historyEventRepository,
             TmAttemptHistoryRepository attemptHistoryRepository) {
-        return ProfileFactories.historyWriter(properties.getProfile(), historyEventRepository, attemptHistoryRepository);
+        return ProfileFactories.historyWriter(properties.getProfile(), historyEventRepository,
+                attemptHistoryRepository);
     }
 
-    /**
-     * The engine's failure taxonomy. Declared as a bean rather than constructed
-     * inline so an application can replace it the same way it replaces any other
-     * collaborator here -- by defining its own, which this then backs off from.
-     *
-     * <p>Not academic: an application whose classifier is never consulted has
-     * every permanent failure retried to the end of the budget, and its reason
-     * codes never reach {@code TerminalContext.reasonCode()}.
-     */
     @Bean
     @ConditionalOnMissingBean
     public FailureClassifier failureClassifier() {
@@ -188,39 +158,24 @@ public class TaskmeshEngineAutoConfiguration {
             HeartbeatStrategy heartbeatStrategy, PauseController pauseController, HistoryWriter historyWriter,
             AuditEventSink auditEventSink, IncidentStore incidentStore, MetricsReporter metricsReporter,
             PayloadProviderFactory payloadProviderFactory, FailureClassifier failureClassifier,
-            @Qualifier("taskmeshTransactionTemplate") TransactionTemplate transactionTemplate,
-            RetryPolicy retryPolicy,
+            @Qualifier("taskmeshTransactionTemplate") TransactionTemplate transactionTemplate, RetryPolicy retryPolicy,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.ClaimCheck> claimCheck,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PressureSink> pressureSink) {
         TaskMeshEngine engine = TaskMeshEngine.builder()
-                .transactionRunner(new SpringTransactionRunner(transactionTemplate))
-                .nodeInfoProvider(nodeInfoProvider)
-                .processors(processors)
-                .claimStrategy(claimStrategy)
-                .taskLedger(taskLedger)
-                .backlogPromoter(backlogPromoter)
-                .heartbeatStrategy(heartbeatStrategy)
-                .pauseController(pauseController)
-                .historyWriter(historyWriter)
-                .auditEventSink(auditEventSink)
-                .incidentStore(incidentStore)
-                .metricsReporter(metricsReporter)
-                .failureClassifier(failureClassifier)
+                .transactionRunner(new SpringTransactionRunner(transactionTemplate)).nodeInfoProvider(nodeInfoProvider)
+                .processors(processors).claimStrategy(claimStrategy).taskLedger(taskLedger)
+                .backlogPromoter(backlogPromoter).heartbeatStrategy(heartbeatStrategy).pauseController(pauseController)
+                .historyWriter(historyWriter).auditEventSink(auditEventSink).incidentStore(incidentStore)
+                .metricsReporter(metricsReporter).failureClassifier(failureClassifier)
                 .payloadProviderFactory(payloadProviderFactory)
-                .schedulingConfig(SchedulingConfig.builder()
-                        .workerPoolSize(properties.getWorkerPoolSize())
-                        .batchSize(properties.getBatchSize())
-                        .queryIntervalSeconds(properties.getQueryIntervalSeconds())
+                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(properties.getWorkerPoolSize())
+                        .batchSize(properties.getBatchSize()).queryIntervalSeconds(properties.getQueryIntervalSeconds())
                         .renewIntervalMillis(properties.renewIntervalMillis())
                         .shutdownWaitSeconds(properties.getShutdownWaitSeconds())
-                        .queueCapacity(properties.getQueueCapacity())
-                        .adaptivePolling(properties.isAdaptivePolling())
-                        .pollMinMillis(properties.getPollMinMillis())
-                        .pollMaxMillis(properties.getPollMaxMillis())
+                        .queueCapacity(properties.getQueueCapacity()).adaptivePolling(properties.isAdaptivePolling())
+                        .pollMinMillis(properties.getPollMinMillis()).pollMaxMillis(properties.getPollMaxMillis())
                         .build())
-                // Optional: the application's say over each claimed task (2026-12-04).
                 .claimCheck(claimCheck.getIfAvailable(() -> com.palmyralabs.taskmesh.api.ClaimCheck.NONE), retryPolicy)
-                // Optional: the application's own pressure sink (2026-12-04); this tier regulates nothing.
                 .pressureSink(pressureSink.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureSink.NONE))
                 .build();
         if (properties.isEnabled()) {

@@ -12,21 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link TypedTaskProcessor} does the one unavoidable payload cast in three
- * places, and they are deliberately not all the same:
- *
- * <ul>
- *   <li>{@code process} rejects a null payload — an execution that cannot
- *       resolve its payload cannot do its work.</li>
- *   <li>{@code onStart} rejects it too, for the same reason: {@code process}
- *       is about to run and would reject it a moment later anyway.</li>
- *   <li>{@code onTerminal} <b>passes it through</b>. A task can go terminal
- *       with no execution behind it, and throwing there would roll back the
- *       terminal transition of a task that is otherwise fine — turning a
- *       missing payload into a task that can never finish.</li>
- * </ul>
- */
 class TypedTaskProcessorBridgeTest {
 
     private record Order(String id) {
@@ -61,7 +46,6 @@ class TypedTaskProcessorBridgeTest {
         }
     }
 
-    /** Counts payload reads, so the bridge can be held to loading it once. */
     private static final class StubTaskContext implements TaskContext {
         private final Object payload;
         private final AtomicInteger payloadReads = new AtomicInteger();
@@ -170,8 +154,6 @@ class TypedTaskProcessorBridgeTest {
         };
     }
 
-    // ---- onStart -------------------------------------------------------
-
     @Test
     void onStartCastsThePayloadAndReadsItExactlyOnce() {
         OrderProcessor processor = new OrderProcessor();
@@ -205,8 +187,6 @@ class TypedTaskProcessorBridgeTest {
         assertEquals(List.of(), processor.startPayloads);
     }
 
-    // ---- onTerminal ----------------------------------------------------
-
     @Test
     void onTerminalPassesANullPayloadThroughRatherThanRejectingIt() {
         OrderProcessor processor = new OrderProcessor();
@@ -238,8 +218,6 @@ class TypedTaskProcessorBridgeTest {
         assertTrue(failure.getMessage().contains("java.lang.String"), failure.getMessage());
         assertEquals(List.of(), processor.terminalPayloads, "and never reaches the consumer's callback");
     }
-
-    // ---- process -------------------------------------------------------
 
     @Test
     void processStillRejectsANullPayload() {

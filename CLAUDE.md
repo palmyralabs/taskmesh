@@ -197,6 +197,17 @@ owns its `dbscripts/` (copy/adapt the reference script). The tests use H2 with `
 not `text` (Hibernate 6 pitfall). H2 (used in tests) has a native CLOB and won't surface this, so
 verify `TEXT`-column changes against real Postgres.
 
+## Code rule: no comments, plain-English names (2026-12-07)
+
+**`.java` files hold code only.** No comments of any kind: no Javadoc, no `//` or `/* */`, no TODOs.
+Code must be understandable by reading it: methods, variables, fields and conditions are named in plain
+English (`tasksRunButNoReadings`, `otherUsersAreBusy`, `calmEnoughToGrow`), and a condition worth
+explaining becomes a named method instead of a comment. Applies to every `.java` file, main and test,
+new or edited. Design rationale and history go in `docs/` (or the consumer's planning docs), not in code.
+Format edited files with the Eclipse Java Conventions formatter. Pending work on a piece of code is marked
+with the annotation `@TODO("…")` (`com.palmyralabs.taskmesh.api.TODO`, source retention), never a comment;
+find them all with a search for `@TODO(`.
+
 ## Docs
 
 `docs/planning/` holds the authoritative design discussion (`overview.md`, `interfaces.md`,

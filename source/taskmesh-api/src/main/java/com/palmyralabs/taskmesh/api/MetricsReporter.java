@@ -12,10 +12,6 @@ public interface MetricsReporter {
 
     void taskFailed(String taskType, String reasonCode);
 
-    /**
-     * Unfinished work handed back on a shutdown or cluster pause, no retry charged (2026-12-02).
-     * Default no-op, so existing reporters need no change.
-     */
     default void taskYielded(String taskType, String reason) {
     }
 }

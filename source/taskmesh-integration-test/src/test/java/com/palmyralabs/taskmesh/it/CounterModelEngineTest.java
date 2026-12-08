@@ -25,38 +25,27 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/**
- * End-to-end proof of D33's counter model through the <b>real engine</b> —
- * poller, worker pool, {@code TaskContext}, {@code HistoryWriter},
- * {@code IncidentStore} and the operator {@code rerun} path — rather than
- * against a ledger called directly. What the processor sees, what gets written
- * to history, and what survives on the cold row all have to agree.
- *
- * <p>Own H2 database, per the isolation note on {@link EngineEndToEndTest}.
- */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:counterdb;DB_CLOSE_DELAY=-1"
-})
+@SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:counterdb;DB_CLOSE_DELAY=-1" })
 class CounterModelEngineTest {
 
-    @Autowired private TaskMeshEngine engine;
-    @Autowired private TmTaskRepository taskRepository;
-    @Autowired private TmHistoryEventRepository historyEventRepository;
-    @Autowired private TmInFlightRepository inFlightRepository;
-    @Autowired private TmIncidentRepository incidentRepository;
-    @Autowired private TaskmeshTestApp.CounterRecordingProcessor processor;
+    @Autowired
+    private TaskMeshEngine engine;
+    @Autowired
+    private TmTaskRepository taskRepository;
+    @Autowired
+    private TmHistoryEventRepository historyEventRepository;
+    @Autowired
+    private TmInFlightRepository inFlightRepository;
+    @Autowired
+    private TmIncidentRepository incidentRepository;
+    @Autowired
+    private TaskmeshTestApp.CounterRecordingProcessor processor;
 
-    /**
-     * The scenario D33 exists for, driven end-to-end: a task fails its way
-     * through the entire retry budget, is re-run by an operator, and actually
-     * gets somewhere the second time instead of re-exhausting immediately.
-     */
     @Test
     void aTaskThatExhaustsItsBudgetCanBeRerunAndGetsAFreshOneEndToEnd() {
         TaskRef ref = new TaskRef("COUNTERS", "e2e-1");
         engine.enqueue(ref);
 
-        // retryPolicy is maxRetries=4, so attempt 1 runs 5 times: retries 0..4.
         awaitStatus(ref, TaskStatus.FAILED, Duration.ofSeconds(30));
         assertTrue(incidentRepository.findFirstByTaskTypeAndTaskIdAndResolvedAtIsNull("COUNTERS", "e2e-1").isPresent(),
                 "exhaustion must open an incident");
@@ -72,7 +61,6 @@ class CounterModelEngineTest {
         assertEquals(1, afterExhaustion.getAttemptCount());
         assertEquals(4, afterExhaustion.getRetryCount(), "4 retries burned before it gave up");
 
-        // ---- operator re-runs it, and this time the work succeeds ----
         processor.stopFailing("e2e-1");
         engine.rerun(ref, "an-operator");
 
@@ -89,11 +77,6 @@ class CounterModelEngineTest {
         assertEquals(0, afterRerun.getRetryCount(), "which burned no retries at all");
     }
 
-    /**
-     * The engine stamps every {@code HistoryEvent} with the same pair the
-     * processor saw, so the audit trail can distinguish "retried five times" from
-     * "an operator re-ran it" — the question the old single counter couldn't answer.
-     */
     @Test
     void historyEventsCarryThePairTheProcessorActuallySaw() {
         TaskRef ref = new TaskRef("COUNTERS", "e2e-2");
@@ -101,33 +84,17 @@ class CounterModelEngineTest {
         awaitStatus(ref, TaskStatus.FAILED, Duration.ofSeconds(30));
 
         List<TmHistoryEventEntity> events = historyEventRepository.findAll().stream()
-                .filter(e -> e.getTaskId().equals("e2e-2"))
-                .toList();
+                .filter(e -> e.getTaskId().equals("e2e-2")).toList();
         assertFalse(events.isEmpty(), "the run must be on the record at all");
         assertTrue(events.stream().allMatch(e -> e.getAttemptCount() == 1),
                 "no operator rerun happened, so every event belongs to attempt 1");
 
-        // Every execution that ran must have a STARTED event, each with its own retry ordinal.
-        List<Integer> started = events.stream()
-                .filter(e -> e.getEventType().name().equals("STARTED"))
-                .map(TmHistoryEventEntity::getRetryCount)
-                .sorted()
-                .toList();
+        List<Integer> started = events.stream().filter(e -> e.getEventType().name().equals("STARTED"))
+                .map(TmHistoryEventEntity::getRetryCount).sorted().toList();
         assertEquals(List.of(0, 1, 2, 3, 4), started,
                 "one STARTED per execution, keyed by a distinct retry ordinal, saw " + started);
     }
 
-
-    /**
-     * The failure the old model could not see at all: a node that dies mid-execution
-     * never releases, so nothing ever billed it and nothing ever terminated the task.
-     *
-     * <p>Seeds the cold/hot pair directly rather than going through {@code enqueue} —
-     * an over-budget, unreserved hot row is exactly what a run of dead executions
-     * leaves behind, and building it outright keeps the test free of any race with
-     * the engine's own poller. The hot row is left unreserved ({@code status = null}),
-     * which is the "claimable by any node" shape.
-     */
     @Test
     void aTaskWhosePreviousExecutionDiedIsTerminatedAtClaimAndReported() {
         TaskRef ref = new TaskRef("COUNTERS", "e2e-3");
@@ -149,12 +116,10 @@ class CounterModelEngineTest {
         hotRow.setTaskId(ref.taskId());
         hotRow.setStatus(null);
         hotRow.setAttemptCount(1);
-        // retryPolicy is maxRetries=4, so ordinals 0..4 are admitted; a row already sitting on 4
-        // has one execution left, and the claim that would start ordinal 5 must terminate it.
         hotRow.setRetryCount(4);
         hotRow.setMaxRetries(Integer.MAX_VALUE);
         hotRow.setCreatedAt(now);
-            hotRow.setNextRetryAt(now);   // an externally-populated row must declare when it becomes visible
+        hotRow.setNextRetryAt(now);
         hotRow.setUpdatedAt(now);
         inFlightRepository.save(hotRow);
 
@@ -167,20 +132,18 @@ class CounterModelEngineTest {
                 "the snapshot records the last ordinal that ran, not the one that never started");
         assertTrue(incidentRepository.findFirstByTaskTypeAndTaskIdAndResolvedAtIsNull("COUNTERS", "e2e-3").isPresent(),
                 "silence is a bug: the operator has to be told, exactly as on the release path");
-        assertTrue(processor.observedPairs("e2e-3").isEmpty(),
-                "and the over-budget execution never actually ran");
+        assertTrue(processor.observedPairs("e2e-3").isEmpty(), "and the over-budget execution never actually ran");
     }
-
-    // ---- helpers -------------------------------------------------------
 
     private TmTaskEntity taskRow(TaskRef ref) {
         return taskRepository.findById(new TaskId(ref.taskType(), ref.taskId())).orElseThrow();
     }
 
     private void awaitStatus(TaskRef ref, TaskStatus expected, Duration timeout) {
-        waitUntil(() -> taskRepository.findById(new TaskId(ref.taskType(), ref.taskId()))
-                .map(row -> row.getStatus() == expected)
-                .orElse(false), timeout, "status " + expected + " for " + ref);
+        waitUntil(
+                () -> taskRepository.findById(new TaskId(ref.taskType(), ref.taskId()))
+                        .map(row -> row.getStatus() == expected).orElse(false),
+                timeout, "status " + expected + " for " + ref);
     }
 
     private void waitUntil(BooleanSupplier condition, Duration timeout, String what) {

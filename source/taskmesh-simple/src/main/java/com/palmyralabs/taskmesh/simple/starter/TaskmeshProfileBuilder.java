@@ -41,13 +41,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Non-Spring-Boot equivalent of {@link TaskmeshEngineAutoConfiguration} —
- * for a consumer wiring the taskmesh-simple tier manually (plain DI
- * container, or no DI container at all). Same {@link ProfileFactories}
- * mapping, same override points, just via setters instead of
- * {@code @ConditionalOnMissingBean} beans.
- */
 public final class TaskmeshProfileBuilder {
 
     private final WorkloadProfile profile;
@@ -189,16 +182,6 @@ public final class TaskmeshProfileBuilder {
         return this;
     }
 
-    /**
-     * Replaces {@link DefaultFailureClassifier}, whose verdict is "anything that
-     * is not a {@link com.palmyralabs.taskmesh.exception.NonRetryableException} is
-     * retryable, reason code taken from the exception's class name".
-     *
-     * <p>An application with its own failure taxonomy needs this: without it, a
-     * failure it has classified as permanent is retried to the end of the budget
-     * anyway, and its reason codes never reach {@code TerminalContext.reasonCode()}
-     * -- so {@code onTerminal} sees a class name where it expected a code.
-     */
     public TaskmeshProfileBuilder failureClassifier(FailureClassifier failureClassifier) {
         this.failureClassifierOverride = failureClassifier;
         return this;
@@ -221,9 +204,10 @@ public final class TaskmeshProfileBuilder {
                 : properties.getNodeId().isBlank() ? new DefaultNodeInfoProvider() : properties::getNodeId;
         RetryPolicy resolvedRetryPolicy = retryPolicy != null ? retryPolicy
                 : new ExponentialBackoffRetryPolicy(properties.getMaxRetries(),
-                        Duration.ofMinutes(properties.getBackoffBaseMinutes()), Duration.ofMinutes(properties.getBackoffCapMinutes()),
-                        properties.getBackoffJitter());
-        MetricsReporter resolvedMetricsReporter = metricsReporter != null ? metricsReporter : new Slf4jMetricsReporter();
+                        Duration.ofMinutes(properties.getBackoffBaseMinutes()),
+                        Duration.ofMinutes(properties.getBackoffCapMinutes()), properties.getBackoffJitter());
+        MetricsReporter resolvedMetricsReporter = metricsReporter != null ? metricsReporter
+                : new Slf4jMetricsReporter();
         FailureClassifier resolvedFailureClassifier = failureClassifierOverride != null ? failureClassifierOverride
                 : new DefaultFailureClassifier();
         IncidentStore resolvedIncidentStore = incidentStoreOverride != null ? incidentStoreOverride
@@ -231,7 +215,8 @@ public final class TaskmeshProfileBuilder {
         AuditEventSink resolvedAuditEventSink = auditEventSinkOverride != null ? auditEventSinkOverride
                 : new JpaAuditEventSink(auditEventRepository);
         PauseController resolvedPauseController = pauseControllerOverride != null ? pauseControllerOverride
-                : new JpaPauseController(controlFlagRepository, Duration.ofSeconds(properties.getQueryIntervalSeconds()));
+                : new JpaPauseController(controlFlagRepository,
+                        Duration.ofSeconds(properties.getQueryIntervalSeconds()));
         BacklogPromoter resolvedBacklogPromoter = backlogPromoterOverride != null ? backlogPromoterOverride
                 : new NoopBacklogPromoter();
 
@@ -246,29 +231,18 @@ public final class TaskmeshProfileBuilder {
 
         TaskMeshEngine engine = TaskMeshEngine.builder()
                 .transactionRunner(new SpringTransactionRunner(transactionTemplate))
-                .nodeInfoProvider(resolvedNodeInfoProvider)
-                .processors(processors)
-                .claimStrategy(resolvedClaimStrategy)
-                .taskLedger(resolvedTaskLedger)
-                .backlogPromoter(resolvedBacklogPromoter)
-                .heartbeatStrategy(resolvedHeartbeatStrategy)
-                .pauseController(resolvedPauseController)
-                .historyWriter(resolvedHistoryWriter)
-                .auditEventSink(resolvedAuditEventSink)
-                .incidentStore(resolvedIncidentStore)
-                .metricsReporter(resolvedMetricsReporter)
-                .failureClassifier(resolvedFailureClassifier)
-                .payloadProviderFactory(payloadProviderFactory)
-                .schedulingConfig(SchedulingConfig.builder()
-                        .workerPoolSize(properties.getWorkerPoolSize())
-                        .batchSize(properties.getBatchSize())
-                        .queryIntervalSeconds(properties.getQueryIntervalSeconds())
+                .nodeInfoProvider(resolvedNodeInfoProvider).processors(processors).claimStrategy(resolvedClaimStrategy)
+                .taskLedger(resolvedTaskLedger).backlogPromoter(resolvedBacklogPromoter)
+                .heartbeatStrategy(resolvedHeartbeatStrategy).pauseController(resolvedPauseController)
+                .historyWriter(resolvedHistoryWriter).auditEventSink(resolvedAuditEventSink)
+                .incidentStore(resolvedIncidentStore).metricsReporter(resolvedMetricsReporter)
+                .failureClassifier(resolvedFailureClassifier).payloadProviderFactory(payloadProviderFactory)
+                .schedulingConfig(SchedulingConfig.builder().workerPoolSize(properties.getWorkerPoolSize())
+                        .batchSize(properties.getBatchSize()).queryIntervalSeconds(properties.getQueryIntervalSeconds())
                         .renewIntervalMillis(properties.renewIntervalMillis())
                         .shutdownWaitSeconds(properties.getShutdownWaitSeconds())
-                        .queueCapacity(properties.getQueueCapacity())
-                        .adaptivePolling(properties.isAdaptivePolling())
-                        .pollMinMillis(properties.getPollMinMillis())
-                        .pollMaxMillis(properties.getPollMaxMillis())
+                        .queueCapacity(properties.getQueueCapacity()).adaptivePolling(properties.isAdaptivePolling())
+                        .pollMinMillis(properties.getPollMinMillis()).pollMaxMillis(properties.getPollMaxMillis())
                         .build())
                 .build();
         engine.start();

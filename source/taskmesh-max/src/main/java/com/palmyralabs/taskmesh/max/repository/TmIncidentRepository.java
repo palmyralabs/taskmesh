@@ -1,4 +1,5 @@
 package com.palmyralabs.taskmesh.max.repository;
+
 import com.palmyralabs.taskmesh.max.entity.TmIncidentEntity;
 import com.palmyralabs.taskmesh.max.entity.TmIncidentId;
 
@@ -9,9 +10,9 @@ import java.util.Optional;
 
 public interface TmIncidentRepository extends JpaRepository<TmIncidentEntity, TmIncidentId> {
 
-    List<TmIncidentEntity> findByTaskTypeAndTaskIdAndPartitionKeyAndResolvedAtIsNull(
-            String taskType, String taskId, String partitionKey);
+    List<TmIncidentEntity> findByTaskTypeAndTaskIdAndPartitionKeyAndResolvedAtIsNull(String taskType, String taskId,
+            String partitionKey);
 
-    Optional<TmIncidentEntity> findFirstByTaskTypeAndTaskIdAndPartitionKeyAndResolvedAtIsNull(
-            String taskType, String taskId, String partitionKey);
+    Optional<TmIncidentEntity> findFirstByTaskTypeAndTaskIdAndPartitionKeyAndResolvedAtIsNull(String taskType,
+            String taskId, String partitionKey);
 }

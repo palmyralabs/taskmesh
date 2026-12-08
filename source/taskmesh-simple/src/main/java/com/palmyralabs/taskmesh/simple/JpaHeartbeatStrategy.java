@@ -6,7 +6,6 @@ import com.palmyralabs.taskmesh.api.RenewOutcome;
 import com.palmyralabs.taskmesh.api.TaskRef;
 import lombok.RequiredArgsConstructor;
 
-/** Unified-renewal style (D5): folds heartbeat straight into {@link ClaimStrategy#renew}. */
 @RequiredArgsConstructor
 public class JpaHeartbeatStrategy implements HeartbeatStrategy {
 

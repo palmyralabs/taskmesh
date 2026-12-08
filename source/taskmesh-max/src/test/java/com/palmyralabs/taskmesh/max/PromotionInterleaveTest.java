@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,10 +18,6 @@ import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
 
-/**
- * Promotion lays each chunk out by partition weight (2026-12-02): S2 on the bench had one partition's
- * older rows stocked as a block, so the poller's oldest-first page held only that partition.
- */
 @DataJpaTest
 class PromotionInterleaveTest {
 
@@ -41,8 +36,8 @@ class PromotionInterleaveTest {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         ledger = new PartitionedTaskLedger(taskRepository, inFlightRepository, tx, () -> "node-1",
                 new ExponentialBackoffRetryPolicy(10, Duration.ofMinutes(1), Duration.ofHours(1)),
-                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofMinutes(10), Duration.ofSeconds(60));
+                Duration.ofMinutes(5), Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(10),
+                Duration.ofSeconds(60));
         promoter = new JpaBacklogPromoter(taskRepository, inFlightRepository, tx, ledger, "node-1", 500, 1000);
     }
 
@@ -55,7 +50,7 @@ class PromotionInterleaveTest {
     @Test
     void anOlderBlockIsStockedMixedWithTheNewerPartition() {
         for (int i = 0; i < 20; i++) {
-            ledger.enqueue(new TaskRef("I", "A-" + i, "A"));   // all of A first: older
+            ledger.enqueue(new TaskRef("I", "A-" + i, "A"));
         }
         for (int i = 0; i < 20; i++) {
             ledger.enqueue(new TaskRef("I", "B-" + i, "B"));
@@ -76,8 +71,8 @@ class PromotionInterleaveTest {
             ledger.enqueue(new TaskRef("J", "B-" + i, "B"));
         }
         promoter.promote("J", Instant.now().minusSeconds(1), 100);
-        List<String> a = ledger.pullPending(Instant.now(), 12).stream()
-                .filter(r -> r.partitionKey().equals("A")).map(TaskRef::taskId).toList();
+        List<String> a = ledger.pullPending(Instant.now(), 12).stream().filter(r -> r.partitionKey().equals("A"))
+                .map(TaskRef::taskId).toList();
         assertEquals(List.of("A-0", "A-1", "A-2", "A-3", "A-4", "A-5"), a);
     }
 }

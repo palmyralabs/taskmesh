@@ -7,21 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Random;
 
-/**
- * {@code base * 2^(retry-1)}, capped at {@code cap} — the formula from
- * task-execution.md / the HPE-LIC migration toolkit's {@code BackoffCalculator}
- * (default there: base=2min, cap=1h, 10 retries).
- *
- * <p>Keyed off the inner {@code retry_count} (D33), so the curve restarts with
- * every new attempt — an operator rerun of a task that had already backed off
- * to the cap waits {@code base} again, not {@code cap}.
- *
- * <p>Optional jitter spreads out retries that would otherwise land on the same
- * {@code next_retry_at} instant (e.g. a batch of tasks that all failed together),
- * avoiding a thundering herd across nodes when they become claimable again.
- */
 public class ExponentialBackoffRetryPolicy implements RetryPolicy {
-
 
     private final int maxRetries;
     private final Duration base;
@@ -62,12 +48,12 @@ public class ExponentialBackoffRetryPolicy implements RetryPolicy {
 
     private Duration applyJitter(Duration delay) {
         return switch (jitter) {
-            case NONE -> delay;
-            case FULL -> Duration.ofMillis(randomMillis(delay.toMillis()));
-            case EQUAL -> {
-                long half = delay.toMillis() / 2;
-                yield Duration.ofMillis(half + randomMillis(half));
-            }
+        case NONE -> delay;
+        case FULL -> Duration.ofMillis(randomMillis(delay.toMillis()));
+        case EQUAL -> {
+            long half = delay.toMillis() / 2;
+            yield Duration.ofMillis(half + randomMillis(half));
+        }
         };
     }
 

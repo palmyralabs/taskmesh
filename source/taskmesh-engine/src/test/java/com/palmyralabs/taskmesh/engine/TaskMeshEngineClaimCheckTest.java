@@ -36,20 +36,14 @@ import com.palmyralabs.taskmesh.testkit.InMemoryPauseController;
 import com.palmyralabs.taskmesh.testkit.InMemoryTaskLedger;
 import com.palmyralabs.taskmesh.testkit.InMemoryTaskStore;
 
-/**
- * The claim check (2026-12-04): asked after the claim, before the task runs. CONTINUE runs it,
- * HOLD hands it back until its time (never below the retry policy's first backoff) at no extra
- * charge, CANCEL ends it FAILED with {@code CANCELLED}; a throwing check runs the task.
- */
 class TaskMeshEngineClaimCheckTest {
 
     private static final String TYPE = "CHECKED";
 
     private record Harness(TaskMeshEngine engine, InMemoryHistoryWriter history, InMemoryIncidentStore incidents,
-                           List<Integer> retryCounts, List<TerminalContext> terminals, AtomicInteger loads) {
+            List<Integer> retryCounts, List<TerminalContext> terminals, AtomicInteger loads) {
     }
 
-    /** {@code floor} is the retry policy's fixed delay: the shortest hold. */
     private Harness build(ClaimCheck check, Duration floor) {
         NodeInfoProvider node = () -> "node-1";
         InMemoryTaskStore store = new InMemoryTaskStore();
@@ -77,29 +71,19 @@ class TaskMeshEngineClaimCheckTest {
                 terminals.add(ctx);
             }
         };
-        TaskMeshEngine engine = TaskMeshEngine.builder()
-                .nodeInfoProvider(node)
-                .processors(List.of(processor))
-                .claimStrategy(claims)
-                .heartbeatStrategy(new InMemoryHeartbeatStrategy(claims))
-                .taskLedger(new InMemoryTaskLedger(store))
-                .backlogPromoter(new InMemoryBacklogPromoter())
-                .pauseController(new InMemoryPauseController())
-                .historyWriter(history)
-                .auditEventSink(new InMemoryAuditEventSink())
-                .incidentStore(incidents)
-                .metricsReporter(new InMemoryMetricsReporter())
-                .payloadProviderFactory(type -> ref -> {
+        TaskMeshEngine engine = TaskMeshEngine.builder().nodeInfoProvider(node).processors(List.of(processor))
+                .claimStrategy(claims).heartbeatStrategy(new InMemoryHeartbeatStrategy(claims))
+                .taskLedger(new InMemoryTaskLedger(store)).backlogPromoter(new InMemoryBacklogPromoter())
+                .pauseController(new InMemoryPauseController()).historyWriter(history)
+                .auditEventSink(new InMemoryAuditEventSink()).incidentStore(incidents)
+                .metricsReporter(new InMemoryMetricsReporter()).payloadProviderFactory(type -> ref -> {
                     loads.incrementAndGet();
                     return "payload of " + ref.taskId();
-                })
-                .schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).shutdownWaitSeconds(5).build())
-                .claimCheck(check, retryPolicy)
-                .build();
+                }).schedulingConfig(SchedulingConfig.builder().queryIntervalSeconds(1).shutdownWaitSeconds(5).build())
+                .claimCheck(check, retryPolicy).build();
         return new Harness(engine, history, incidents, retryCounts, terminals, loads);
     }
 
-    /** A check that answers {@code first} once, then CONTINUE; asks the payload; holds until {@code until}. */
     private static ClaimCheck onceThenContinue(ClaimVerdict first, Instant until) {
         AtomicInteger calls = new AtomicInteger();
         return new ClaimCheck() {

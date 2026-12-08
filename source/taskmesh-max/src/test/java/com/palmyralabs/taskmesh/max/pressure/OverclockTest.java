@@ -11,21 +11,25 @@ import org.junit.jupiter.api.Test;
 import com.palmyralabs.taskmesh.api.PressureBand;
 import com.palmyralabs.taskmesh.max.pressure.UsageModeDetector.Mode;
 
-/** OVERCLOCK (2026-12-06): a lifted target, entered by the tests, left on l0 or D after 3 consecutive blocks. */
 class OverclockTest {
 
-    private static final PressureBand BAND = new PressureBand(250, 450, 40);   // R 250, T 350, D 450, l0 40
+    private static final PressureBand BAND = new PressureBand(250, 450, 40);
     private static final PressureBand TT = new PressureBand(293, 352);
 
     private final List<UsageModeDetector.Block> history = new ArrayList<>();
 
     private Mode feed(CusSrDetector d, double bodyMs, double docsPerSecond, int nodes) {
-        history.add(new UsageModeDetector.Block(0, bodyMs, Double.NaN, Double.NaN, 100, 5, docsPerSecond));
-        return d.add(List.copyOf(history.subList(Math.max(0, history.size() - 3), history.size())), BAND, nodes);
+        history.add(new UsageModeDetector.Block(bodyMs, Double.NaN, Double.NaN, 100, 5, docsPerSecond));
+        return d.add(newest(), BAND, nodes);
+    }
+
+    private List<UsageModeDetector.Block> newest() {
+        return List
+                .copyOf(history.subList(Math.max(0, history.size() - LoadShareScore.OBSERVED_BLOCKS), history.size()));
     }
 
     private CusSrDetector inOverclock() {
-        CusSrDetector d = new CusSrDetector("");
+        CusSrDetector d = new CusSrDetector();
         for (int i = 0; i < 60 && d.mode() != Mode.OVERCLOCK; i++) {
             feed(d, 260, 80, 1);
         }
@@ -35,7 +39,7 @@ class OverclockTest {
 
     @Test
     void overclockLiftsTToTheHigherOfFivePercentAndHalfwayToD() {
-        CurvedPressureModel m = CurvedPressureModel.defaults();
+        CurvedPressureModel m = new CurvedPressureModel();
         assertEquals(350, m.target(BAND, Mode.NORMAL));
         assertEquals(350, m.target(BAND, Mode.COURTESY));
         assertEquals(400, m.target(BAND, Mode.OVERCLOCK), 1e-9, "halfway: 350 + 100 / 2");
@@ -46,26 +50,75 @@ class OverclockTest {
 
     @Test
     void overclockHoldsWhereNormalCuts() {
-        CurvedPressureModel normal = CurvedPressureModel.defaults();
-        CurvedPressureModel over = CurvedPressureModel.defaults();
+        CurvedPressureModel normal = new CurvedPressureModel();
+        CurvedPressureModel over = new CurvedPressureModel();
         int cutN = 0;
         int cutO = 0;
         for (long b = 1; b <= 12; b++) {
-            cutN += Math.min(0, normal.step("905",
-                    new PressureView(380, 380, BAND, false, b, Double.NaN, true, 1000, Mode.NORMAL), 20));
-            cutO += Math.min(0, over.step("905",
-                    new PressureView(380, 380, BAND, false, b, Double.NaN, true, 1000, Mode.OVERCLOCK), 20));
+            cutN += Math.min(0,
+                    normal.step("905", new PressureView(380, BAND, false, b, Double.NaN, true, Mode.NORMAL), 20));
+            cutO += Math.min(0,
+                    over.step("905", new PressureView(380, BAND, false, b, Double.NaN, true, Mode.OVERCLOCK), 20));
         }
         assertTrue(cutN < 0, "NORMAL cuts above T: " + cutN);
         assertEquals(0, cutO, "OVERCLOCK holds below its lifted target");
     }
 
     @Test
-    void threeBlocksAtOrBelowL0EndOverclock() {
+    void overclockGrowsAtMostTheAfterBandShareEvenBelowR() {
+        assertEquals(2, firstGrowth(Mode.OVERCLOCK), "OVERCLOCK: ceil(10 * 0.2)");
+        assertTrue(firstGrowth(Mode.NORMAL) > 2, "NORMAL below R grows fast");
+    }
+
+    private static int firstGrowth(Mode mode) {
+        CurvedPressureModel m = new CurvedPressureModel();
+        for (long b = 1; b <= 12; b++) {
+            int step = m.step("905", new PressureView(260, TT, false, b, Double.NaN, true, mode), 10);
+            if (step != 0) {
+                return step;
+            }
+        }
+        return 0;
+    }
+
+    private Mode feedMinute(CusSrDetector d, double docsPerSecond, int nodes) {
+        Mode mode = d.mode();
+        for (int i = 0; i < OverclockThroughput.BLOCKS_PER_MINUTE; i++) {
+            mode = feed(d, 400, docsPerSecond, nodes);
+        }
+        return mode;
+    }
+
+    @Test
+    void lowThroughputEndsOverclockOnlyAfterTwoMinutes() {
         CusSrDetector d = inOverclock();
-        assertEquals(Mode.OVERCLOCK, feed(d, 400, 40, 1));
-        assertEquals(Mode.OVERCLOCK, feed(d, 400, 39, 1));
-        assertEquals(Mode.NORMAL, feed(d, 400, 30, 1));
+        for (int i = 1; i < 2 * OverclockThroughput.BLOCKS_PER_MINUTE; i++) {
+            assertEquals(Mode.OVERCLOCK, feed(d, 400, 30, 1), "block " + i + " of the first two minutes");
+        }
+        assertEquals(Mode.NORMAL, feed(d, 400, 30, 1), "two minutes at 30 docs/s against l0 40");
+    }
+
+    @Test
+    void aRisingLatestMinuteKeepsOverclock() {
+        CusSrDetector d = inOverclock();
+        feedMinute(d, 30, 1);
+        assertEquals(Mode.OVERCLOCK, feedMinute(d, 50, 1), "0.6 x 50 + 0.4 x 30 = 42 > 40");
+    }
+
+    @Test
+    void aFallingLatestMinuteEndsOverclock() {
+        CusSrDetector d = inOverclock();
+        feedMinute(d, 50, 1);
+        assertEquals(Mode.NORMAL, feedMinute(d, 30, 1), "0.6 x 30 + 0.4 x 50 = 38 <= 40");
+    }
+
+    @Test
+    void shortDipsBelowL0DoNotEndOverclock() {
+        CusSrDetector d = inOverclock();
+        for (int i = 0; i < 60; i++) {
+            double rate = i % 4 == 3 ? 50 : 39;
+            assertEquals(Mode.OVERCLOCK, feed(d, 400, rate, 1), "block " + i + ": mean 41.75 > 40");
+        }
     }
 
     @Test
@@ -79,13 +132,13 @@ class OverclockTest {
     @Test
     void aBlockThatBreaksTheRunRestartsTheCount() {
         CusSrDetector d = inOverclock();
-        feed(d, 400, 30, 1);
-        feed(d, 400, 30, 1);
-        feed(d, 400, 60, 1);
-        feed(d, 460, 30, 1);
-        feed(d, 400, 30, 1);
+        feed(d, 460, 90, 1);
+        feed(d, 460, 90, 1);
+        feed(d, 400, 90, 1);
+        feed(d, 460, 90, 1);
+        feed(d, 460, 90, 1);
         assertEquals(Mode.OVERCLOCK, d.mode(), "two, a break, two");
-        assertEquals(Mode.NORMAL, feed(d, 460, 30, 1), "the third in a row");
+        assertEquals(Mode.NORMAL, feed(d, 460, 90, 1), "the third in a row");
     }
 
     @Test
@@ -109,7 +162,7 @@ class OverclockTest {
     @Test
     void theExitFollowsTheSharedL0() {
         CusSrDetector d = inOverclock();
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3 * OverclockThroughput.BLOCKS_PER_MINUTE; i++) {
             assertEquals(Mode.OVERCLOCK, feed(d, 400, 30, 2), "30 is above 40 / 2");
         }
     }
@@ -117,27 +170,26 @@ class OverclockTest {
     @Test
     void overclockDoesNotRaiseTheObservedL0() {
         PressureBand open = new PressureBand(250, 450);
-        CusSrDetector d = new CusSrDetector("");
+        CusSrDetector d = new CusSrDetector();
         for (int i = 0; i < 6; i++) {
-            history.add(new UsageModeDetector.Block(0, 340, Double.NaN, Double.NaN, 100, 5, 40));
-            d.add(List.copyOf(history.subList(Math.max(0, history.size() - 3), history.size())), open, 1);
+            history.add(new UsageModeDetector.Block(340, Double.NaN, Double.NaN, 100, 5, 40));
+            d.add(newest(), open, 1);
         }
         assertEquals(40, d.l0());
         for (int i = 0; i < 60 && d.mode() != Mode.OVERCLOCK; i++) {
-            history.add(new UsageModeDetector.Block(0, 260, Double.NaN, Double.NaN, 100, 5, 80));
-            d.add(List.copyOf(history.subList(history.size() - 3, history.size())), open, 1);
+            history.add(new UsageModeDetector.Block(260, Double.NaN, Double.NaN, 100, 5, 80));
+            d.add(newest(), open, 1);
         }
         assertEquals(Mode.OVERCLOCK, d.mode());
         double atEntry = d.l0();
         for (int i = 0; i < 10; i++) {
-            history.add(new UsageModeDetector.Block(0, 300, Double.NaN, Double.NaN, 100, 5, 90));
-            d.add(List.copyOf(history.subList(history.size() - 3, history.size())), open, 1);
+            history.add(new UsageModeDetector.Block(300, Double.NaN, Double.NaN, 100, 5, 90));
+            d.add(newest(), open, 1);
         }
         assertEquals(atEntry, d.l0(), "not raised in OVERCLOCK");
         for (int i = 0; i < 5; i++) {
-            history.add(new UsageModeDetector.Block(0, 300, Double.NaN, Double.NaN, 100, 5, atEntry + 5));
-            assertEquals(Mode.OVERCLOCK,
-                    d.add(List.copyOf(history.subList(history.size() - 3, history.size())), open, 1));
+            history.add(new UsageModeDetector.Block(300, Double.NaN, Double.NaN, 100, 5, atEntry + 5));
+            assertEquals(Mode.OVERCLOCK, d.add(newest(), open, 1));
         }
     }
 }
