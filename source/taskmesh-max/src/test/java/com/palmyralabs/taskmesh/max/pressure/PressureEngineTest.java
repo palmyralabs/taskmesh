@@ -9,14 +9,28 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.PressureBand;
 import com.palmyralabs.taskmesh.api.ReadingType;
+import com.palmyralabs.taskmesh.max.pressure.latency.CurvedPressureAdjuster;
+import com.palmyralabs.taskmesh.max.pressure.latency.CusSrDetector;
+import com.palmyralabs.taskmesh.max.pressure.latency.LatencyPressureDetector;
+import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
+import com.palmyralabs.taskmesh.spi.pressure.PressureView;
+import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
 
 class PressureEngineTest {
 
@@ -106,12 +120,17 @@ class PressureEngineTest {
     @BeforeEach
     void setUp() {
         lane = new FakeLane();
-        engine = new PressureEngine(ReadingHistorySettings.defaults(), TimerRuleSettings.defaults(),
-                ChannelSettings.defaults(), lane, new CurvedPressureModel(), "n1");
+        engine = latencyEngine(CurvedPressureAdjuster::curved);
         now = 1_000 * S;
         engine.setClock(() -> now);
         engine.setHeld(() -> held);
         lane.active.put("905", 4);
+    }
+
+    private PressureEngine latencyEngine(Supplier<? extends PressureAdjuster> adjusters) {
+        return PressureEngine.builder().channels(ChannelSettings.defaults()).lane(lane).nodeId("n1")
+                .readingTrackers(() -> new BoundedReadingTracker(ReadingHistorySettings.defaults()))
+                .detectors(LatencyPressureDetector::new).usageModes(CusSrDetector::new).adjusters(adjusters).build();
     }
 
     private void block(String key, int value) {
@@ -119,6 +138,36 @@ class PressureEngineTest {
             engine.record(null, 1, key, ReadingType.SUCCESS, value);
         }
         closeBlock();
+    }
+
+    @Test
+    void withNoRolesTheEngineNeverSteps() {
+        PressureEngine bare = PressureEngine.builder().channels(ChannelSettings.defaults()).lane(lane).nodeId("n1")
+                .build();
+        bare.setClock(() -> now);
+        for (int b = 0; b < 12; b++) {
+            for (int i = 0; i < 32; i++) {
+                bare.record(null, 1, "905", ReadingType.SUCCESS, 900);
+            }
+            now += 5 * S;
+            bare.tick(now);
+        }
+        assertEquals(4, lane.allotment("905"), "no tracker, detector or adjuster: the allotment is left alone");
+    }
+
+    @Test
+    void eachCellGetsItsOwnRoleInstances() {
+        List<PressureAdjuster> made = new ArrayList<>();
+        PressureEngine counted = latencyEngine(() -> {
+            PressureAdjuster adjuster = CurvedPressureAdjuster.curved();
+            made.add(adjuster);
+            return adjuster;
+        });
+        counted.setClock(() -> now);
+        counted.record(null, 1, "905", ReadingType.SUCCESS, 300);
+        counted.record(null, 1, "906", ReadingType.SUCCESS, 300);
+        counted.record(null, 1, "905", ReadingType.SUCCESS, 300);
+        assertEquals(2, made.size(), "one adjuster per partition");
     }
 
     private void closeBlock() {
@@ -129,6 +178,76 @@ class PressureEngineTest {
     private PressureSnapshot snap(int channel, String key) {
         return engine.snapshot().stream().filter(s -> s.channel() == channel && s.partitionKey().equals(key))
                 .findFirst().orElseThrow();
+    }
+
+    @Test
+    void everyClosedBlockWritesOneModelLineWhenTracingIsOn() {
+        ch.qos.logback.classic.Logger model = (ch.qos.logback.classic.Logger) LoggerFactory
+                .getLogger(PressureEngine.MODEL_LOGGER);
+        ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        model.addAppender(lines);
+        Level before = model.getLevel();
+        model.setLevel(Level.TRACE);
+        try {
+            block("905", 300);
+            block("905", 300);
+        } finally {
+            model.setLevel(before);
+            model.detachAppender(lines);
+        }
+        List<String> fiveOhFive = lines.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.contains(",905,")).toList();
+        assertEquals(2, fiveOhFive.size(), "one line per block, steps or not: " + fiveOhFive);
+        String[] columns = fiveOhFive.get(0).split(",", -1);
+        assertEquals(19, columns.length, fiveOhFive.get(0));
+        assertEquals(PressureEngine.MODEL_FORMAT, columns[0]);
+        assertEquals("n1", columns[2]);
+        assertEquals("905", columns[4]);
+        assertEquals("300", columns[9]);
+    }
+
+    @Test
+    void workersRecordWhileTheTickIsStillDeciding() throws Exception {
+        CountDownLatch deciding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        PressureAdjuster slowAdjuster = new PressureAdjuster() {
+            @Override
+            public int step(PressureView view, int current) {
+                deciding.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return 0;
+            }
+
+            @Override
+            public double target(PressureBand band, UsageModeDetector.Mode mode) {
+                return band.midpoint();
+            }
+        };
+        PressureEngine slow = latencyEngine(() -> slowAdjuster);
+        slow.setClock(() -> now);
+        slow.setHeld(() -> held);
+        for (int i = 0; i < 32; i++) {
+            slow.record(null, 1, "905", ReadingType.SUCCESS, 300);
+        }
+        now += 5 * S;
+        long closeAt = now;
+        Thread tick = new Thread(() -> slow.tick(closeAt));
+        tick.start();
+        assertTrue(deciding.await(5, TimeUnit.SECONDS), "the tick reached the model");
+        CompletableFuture<Void> recorded = CompletableFuture
+                .runAsync(() -> slow.record(null, 1, "905", ReadingType.SUCCESS, 300));
+        recorded.get(2, TimeUnit.SECONDS);
+        release.countDown();
+        tick.join(5_000);
+        PressureSnapshot cell = slow.snapshot().stream().filter(s -> s.partitionKey().equals("905")).findFirst()
+                .orElseThrow();
+        assertEquals(33, cell.readings());
+        assertEquals(1, cell.openReadings(), "the reading made during the decision waits for the next block");
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.palmyralabs.taskmesh.max.pressure;
 import java.util.concurrent.TimeUnit;
 
 import com.palmyralabs.taskmesh.api.PressureBand;
+import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
 
 public record TimerRuleSettings(int tickSeconds, int silentAfterSeconds, int forgetAfterMinutes, double failingShare,
         int failureCountsAsHighTimes) {
@@ -25,7 +26,7 @@ public record TimerRuleSettings(int tickSeconds, int silentAfterSeconds, int for
         return (int) Math.min(Integer.MAX_VALUE, (long) failureCountsAsHighTimes * band.high());
     }
 
-    boolean isFailing(BlockSummary block) {
+    boolean isFailing(PressureBlock block) {
         return block.failures() > 0 && block.failures() >= failingShare * block.readings();
     }
 

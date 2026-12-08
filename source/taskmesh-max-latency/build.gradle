@@ -1,0 +1,5 @@
+dependencies {
+    implementation project(':taskmesh-api')
+    implementation project(':taskmesh-spi')
+    implementation 'org.springframework.boot:spring-boot-autoconfigure:3.3.4'
+}

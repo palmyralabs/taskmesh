@@ -1,6 +1,7 @@
 package com.palmyralabs.taskmesh.max.pressure;
 
 import com.palmyralabs.taskmesh.api.PressureBand;
+import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
 
 final class CellTimerRules {
 
@@ -24,10 +25,10 @@ final class CellTimerRules {
         if (hasFadedAway(cell, running, now)) {
             return Verdict.FORGET;
         }
-        if (cell.readings.latestBlock() == null) {
+        if (cell.latestBlock() == null) {
             return markNotMeasuredYet(cell, running, now);
         }
-        if (!ReadingTracker.isValid(cell.readings.latestBlock(), now, history.staleAfterNanos())) {
+        if (!isValid(cell.latestBlock(), now, history.staleAfterNanos())) {
             return judgeStaleReadings(cell, band, running, now);
         }
         if (!readingArrivedRecently(cell, now)) {
@@ -67,7 +68,11 @@ final class CellTimerRules {
         return running > 0 && quietFrom > 0 && now - quietFrom > timerRules.silentAfterNanos();
     }
 
-    private boolean lastBlockShowedTrouble(BlockSummary latest, PressureBand band) {
+    static boolean isValid(PressureBlock block, long now, long validNanos) {
+        return validNanos <= 0 || now - block.closedAtNanos() <= validNanos;
+    }
+
+    private boolean lastBlockShowedTrouble(PressureBlock latest, PressureBand band) {
         return latest.body() > band.high() || timerRules.isFailing(latest);
     }
 
@@ -95,7 +100,7 @@ final class CellTimerRules {
         if (cell.staleLowApplied()) {
             return Verdict.NOTHING;
         }
-        if (lastBlockShowedTrouble(cell.readings.latestBlock(), band)) {
+        if (lastBlockShowedTrouble(cell.latestBlock(), band)) {
             cell.applyStaleLow();
             return Verdict.CUT_STALE_LOW;
         }

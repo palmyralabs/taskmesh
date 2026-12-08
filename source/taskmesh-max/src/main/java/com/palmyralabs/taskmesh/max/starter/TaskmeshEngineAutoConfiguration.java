@@ -34,6 +34,10 @@ import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmIncidentRepository;
 import com.palmyralabs.taskmesh.max.repository.TmNodeRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
+import com.palmyralabs.taskmesh.spi.pressure.PressureDetector;
+import com.palmyralabs.taskmesh.spi.pressure.ReadingTracker;
+import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
 import com.palmyralabs.taskmesh.starter.SingleProviderPayloadProviderFactory;
 import com.palmyralabs.taskmesh.starter.Slf4jMetricsReporter;
 import com.palmyralabs.taskmesh.starter.TaskmeshProperties;
@@ -195,11 +199,17 @@ public class TaskmeshEngineAutoConfiguration {
             com.palmyralabs.taskmesh.max.lane.PartitionedLane lane, NodeInfoProvider nodeInfoProvider,
             @Qualifier("claimStrategy") ClaimStrategy claimStrategy,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PressureBands> bands,
-            org.springframework.beans.factory.ObjectProvider<NodeHeartbeatWriter> heartbeat) {
-        var engine = new com.palmyralabs.taskmesh.max.pressure.PressureEngine(
-                ProfileFactories.readingHistorySettings(properties), ProfileFactories.timerRuleSettings(properties),
-                ProfileFactories.channelSettings(properties), lane, ProfileFactories.pressureModel(),
-                nodeInfoProvider.nodeId());
+            org.springframework.beans.factory.ObjectProvider<NodeHeartbeatWriter> heartbeat,
+            org.springframework.beans.factory.ObjectProvider<ReadingTracker> readingTrackers,
+            org.springframework.beans.factory.ObjectProvider<PressureDetector> detectors,
+            org.springframework.beans.factory.ObjectProvider<UsageModeDetector> usageModes,
+            org.springframework.beans.factory.ObjectProvider<PressureAdjuster> adjusters) {
+        var engine = com.palmyralabs.taskmesh.max.pressure.PressureEngine.builder()
+                .readingHistory(ProfileFactories.readingHistorySettings(properties))
+                .timerRules(ProfileFactories.timerRuleSettings(properties))
+                .channels(ProfileFactories.channelSettings(properties)).lane(lane).nodeId(nodeInfoProvider.nodeId())
+                .readingTrackers(readingTrackers::getObject).detectors(detectors::getObject)
+                .usageModes(usageModes::getObject).adjusters(adjusters::getObject).build();
         engine.setBands(bands.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureBands.NONE));
         heartbeat.ifAvailable(h -> engine.setLiveNodes(h::liveNodes));
         if (claimStrategy instanceof PartitionedTaskLedger ledger) {

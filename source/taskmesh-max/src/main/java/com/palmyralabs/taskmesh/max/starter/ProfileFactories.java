@@ -186,10 +186,6 @@ final class ProfileFactories {
         return set == null ? defaultValue : set;
     }
 
-    static com.palmyralabs.taskmesh.max.pressure.PressureModel pressureModel() {
-        return new com.palmyralabs.taskmesh.max.pressure.CurvedPressureModel();
-    }
-
     static final int THROTTLED_TICK_SECONDS = 2;
 
     private static boolean throttled(TaskmeshProperties properties) {

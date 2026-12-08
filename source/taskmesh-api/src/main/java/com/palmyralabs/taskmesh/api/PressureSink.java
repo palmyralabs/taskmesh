@@ -8,12 +8,12 @@ public interface PressureSink {
 
     void record(TaskRef task, int channel, String partitionKey, ReadingType type, int value);
 
-    default Pressure bind(TaskRef task, int channel, String partitionKey) {
+    default PressureController bind(TaskRef task, int channel, String partitionKey) {
         if (this == NONE) {
-            return Pressure.NONE;
+            return PressureController.NONE;
         }
         PressureSink sink = this;
-        return new Pressure() {
+        return new PressureController() {
             @Override
             public void feedback(int value) {
                 sink.record(task, channel, partitionKey, ReadingType.SUCCESS, value);

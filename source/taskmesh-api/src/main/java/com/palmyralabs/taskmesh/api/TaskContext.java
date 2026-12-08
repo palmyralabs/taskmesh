@@ -14,11 +14,11 @@ public interface TaskContext extends TaskInfo {
 
     ErrorLogger errorLogger();
 
-    default Pressure pressure(int channel) {
-        return Pressure.NONE;
+    default PressureController pressure(int channel) {
+        return PressureController.NONE;
     }
 
-    default Pressure pressure(int channel, String partitionKey) {
-        return Pressure.NONE;
+    default PressureController pressure(int channel, String partitionKey) {
+        return PressureController.NONE;
     }
 }

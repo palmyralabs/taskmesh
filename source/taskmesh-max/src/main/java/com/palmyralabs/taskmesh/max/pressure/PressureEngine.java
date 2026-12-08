@@ -1,9 +1,12 @@
 package com.palmyralabs.taskmesh.max.pressure;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -19,6 +22,16 @@ import com.palmyralabs.taskmesh.api.PressureBands;
 import com.palmyralabs.taskmesh.api.PressureSink;
 import com.palmyralabs.taskmesh.api.ReadingType;
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.spi.pressure.BlockReadings;
+import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
+import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
+import com.palmyralabs.taskmesh.spi.pressure.PressureDetector;
+import com.palmyralabs.taskmesh.spi.pressure.PressureView;
+import com.palmyralabs.taskmesh.spi.pressure.ReadingTracker;
+import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -26,12 +39,16 @@ import lombok.extern.slf4j.Slf4j;
 public final class PressureEngine implements PressureSink, AutoCloseable {
 
     public static final String NODE_KEY = "*";
+    static final String MODEL_LOGGER = "PRESSURE_MODEL";
+    static final String MODEL_FORMAT = "v1";
+    static final int BLOCKS_FOR_USAGE_DETECTOR = 6;
+    private static final Logger MODEL = LoggerFactory.getLogger(MODEL_LOGGER);
 
     private final ReadingHistorySettings history;
     private final TimerRuleSettings timerRules;
     private final ChannelSettings channels;
     private final SteeredLane lane;
-    private final PressureModel model;
+    private final PressureRoles roles;
     private final String nodeId;
     private final CellTimerRules cellTimerRules;
     private final SnapshotBuilder snapshotBuilder;
@@ -45,18 +62,93 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
     private volatile LongSupplier clock = System::nanoTime;
     private ScheduledExecutorService timer;
 
-    public PressureEngine(ReadingHistorySettings history, TimerRuleSettings timerRules, ChannelSettings channels,
-            SteeredLane lane, PressureModel model, String nodeId) {
-        this.history = history;
-        this.timerRules = timerRules;
-        this.channels = channels;
-        this.lane = lane;
-        this.model = model;
-        this.nodeId = nodeId;
+    private PressureEngine(Builder builder) {
+        this.history = builder.history;
+        this.timerRules = builder.timerRules;
+        this.channels = builder.channels;
+        this.lane = builder.lane;
+        this.roles = new PressureRoles(builder.readingTrackers, builder.detectors, builder.usageModes,
+                builder.adjusters);
+        this.nodeId = builder.nodeId;
         this.cellTimerRules = new CellTimerRules(timerRules, history);
-        this.snapshotBuilder = new SnapshotBuilder(model, lane);
+        this.snapshotBuilder = new SnapshotBuilder(lane);
         this.nodeCeiling = new NodeCeiling(lane);
         lane.countRunningWith(this::newRunningTracker);
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static final class Builder {
+
+        private ReadingHistorySettings history = ReadingHistorySettings.defaults();
+        private TimerRuleSettings timerRules = TimerRuleSettings.defaults();
+        private ChannelSettings channels;
+        private SteeredLane lane;
+        private String nodeId;
+        private Supplier<? extends ReadingTracker> readingTrackers = () -> ReadingTracker.NONE;
+        private Supplier<? extends PressureDetector> detectors = () -> PressureDetector.NONE;
+        private Supplier<? extends UsageModeDetector> usageModes = () -> UsageModeDetector.NONE;
+        private Supplier<? extends PressureAdjuster> adjusters = () -> PressureAdjuster.NONE;
+
+        private Builder() {
+        }
+
+        public Builder readingHistory(ReadingHistorySettings history) {
+            this.history = history;
+            return this;
+        }
+
+        public Builder timerRules(TimerRuleSettings timerRules) {
+            this.timerRules = timerRules;
+            return this;
+        }
+
+        public Builder channels(ChannelSettings channels) {
+            this.channels = channels;
+            return this;
+        }
+
+        public Builder lane(SteeredLane lane) {
+            this.lane = lane;
+            return this;
+        }
+
+        public Builder nodeId(String nodeId) {
+            this.nodeId = nodeId;
+            return this;
+        }
+
+        public Builder readingTrackers(Supplier<? extends ReadingTracker> readingTrackers) {
+            this.readingTrackers = readingTrackers;
+            return this;
+        }
+
+        public Builder detectors(Supplier<? extends PressureDetector> detectors) {
+            this.detectors = detectors;
+            return this;
+        }
+
+        public Builder usageModes(Supplier<? extends UsageModeDetector> usageModes) {
+            this.usageModes = usageModes;
+            return this;
+        }
+
+        public Builder adjusters(Supplier<? extends PressureAdjuster> adjusters) {
+            this.adjusters = adjusters;
+            return this;
+        }
+
+        public PressureEngine build() {
+            Objects.requireNonNull(channels, "channels");
+            Objects.requireNonNull(lane, "lane");
+            Objects.requireNonNull(readingTrackers, "readingTrackers");
+            Objects.requireNonNull(detectors, "detectors");
+            Objects.requireNonNull(usageModes, "usageModes");
+            Objects.requireNonNull(adjusters, "adjusters");
+            return new PressureEngine(this);
+        }
     }
 
     private CountListener newRunningTracker(String partitionKey) {
@@ -105,6 +197,18 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
         }, tick, tick, TimeUnit.SECONDS);
         log.info("taskmesh pressure engine on node {}: channels {}, block {} s, {} slowest readings kept", nodeId,
                 channels.channels(), history.blockSeconds(), history.slowestReadingsKept());
+        logRoles();
+    }
+
+    private void logRoles() {
+        List<PressureRoles.Chosen> chosen = roles.chosen();
+        String line = "taskmesh pressure roles: "
+                + String.join(", ", chosen.stream().map(PressureRoles.Chosen::describe).toList());
+        if (chosen.stream().anyMatch(PressureRoles.Chosen::noOp)) {
+            log.warn("{} (a no-op role leaves pressure feedback without effect)", line);
+        } else {
+            log.info(line);
+        }
     }
 
     @Override
@@ -129,11 +233,8 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
         long now = clock.getAsLong();
         while (true) {
             PressureCell cell = cell(channel, key, settings.scope());
-            synchronized (cell) {
-                if (!cell.isRetired()) {
-                    cell.readings.record(type, value, timerRules.failureFloor(band(cell)), now);
-                    return;
-                }
+            if (cell.readings.recordUnlessRetired(type, value, timerRules.failureFloor(band(cell)), now)) {
+                return;
             }
         }
     }
@@ -145,8 +246,8 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
             for (PressureCell cell : channel.values()) {
                 synchronized (cell) {
                     PressureBand band = band(cell);
-                    BlockSummary closed = cell.readings.closeIfAged(now, blockNanos, history.minReadingsPerBlock(),
-                            meanRunningUntil(cell));
+                    PressureBlock closed = detect(cell, cell.readings.closeIfAged(now, blockNanos,
+                            history.minReadingsPerBlock(), meanRunningUntil(cell)));
                     if (closed != null) {
                         onBlock(cell, closed, band, heldNow, now);
                     }
@@ -178,13 +279,25 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
         return out;
     }
 
-    private void onBlock(PressureCell cell, BlockSummary block, PressureBand band, Set<String> heldNow, long now) {
-        List<UsageModeDetector.Block> recent = blocksForUsageDetector(cell.readings);
+    private static PressureBlock detect(PressureCell cell, BlockReadings readings) {
+        if (readings == null) {
+            return null;
+        }
+        PressureBlock block = cell.detector.detect(readings);
+        if (block != null) {
+            cell.addBlock(block);
+        }
+        return block;
+    }
+
+    private void onBlock(PressureCell cell, PressureBlock block, PressureBand band, Set<String> heldNow, long now) {
+        List<UsageModeDetector.Block> recent = blocksForUsageDetector(cell);
         if (!recent.isEmpty()) {
             cell.usage.add(recent, band, liveNodes());
         }
         if (cell.isPartition() && heldNow.contains(cell.key)) {
             cell.enter(CellState.HELD);
+            traceModel(cell, block, band, "held", 0, current(cell));
             return;
         }
         double cap = timerRules.failureFloor(band);
@@ -192,16 +305,37 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
         cell.freshBlock(block.tail());
         PressureView view = new PressureView(Math.min(block.body(), cap), band, failing, block.number(), block.tail(),
                 !cell.isPartition() || lane.saturated(cell.key), cell.usage.mode(), block.meanRunning(),
-                block.readingsPerSecond());
-        int step = model.step(cell.modelKey(), view, current(cell));
-        String rule = step == 0 ? null : model.rule(cell.modelKey());
+                block.readingsPerSecond(), cell.usage.l0(), liveNodes());
+        int step = cell.adjuster.step(view, current(cell));
+        String rule = step == 0 ? null : cell.adjuster.rule();
         int before = current(cell);
-        apply(cell, step, failing ? "failing" : rule != null ? rule : step < 0 ? "cut" : "grow", now, block.body(),
-                band);
+        String reason = step == 0 ? "hold" : failing ? "failing" : rule != null ? rule : step < 0 ? "cut" : "grow";
+        apply(cell, step, reason, now, block.body(), band);
         if (step > 0 && cell.isPartition() && current(cell) == before) {
-            model.refused(cell.modelKey());
+            cell.adjuster.refused();
             cell.countStep("refused");
         }
+        traceModel(cell, block, band, reason, step, before);
+    }
+
+    private void traceModel(PressureCell cell, PressureBlock block, PressureBand band, String rule, int step,
+            int threads) {
+        if (!MODEL.isTraceEnabled()) {
+            return;
+        }
+        MODEL.trace(String.join(",", MODEL_FORMAT, String.valueOf(System.currentTimeMillis()), nodeId,
+                String.valueOf(cell.channel), cell.key, String.valueOf(block.number()), cell.usage.mode().name(),
+                String.valueOf(threads), csv(block.meanRunning()), csv(block.body()), csv(block.tail()),
+                csv(block.readingsPerSecond()), String.valueOf(block.readings()), String.valueOf(band.low()),
+                String.valueOf(band.high()), csv(cell.usage.l0()), rule, String.valueOf(step),
+                String.valueOf(current(cell))));
+    }
+
+    private static String csv(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return "";
+        }
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     private CellTimerRules.Verdict judgeByTimer(PressureCell cell, PressureBand band, Set<String> heldNow, long now) {
@@ -224,7 +358,6 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
     private void forget(PressureCell cell) {
         cells.get(cell.channel).remove(cell.key, cell);
         cell.retire();
-        model.forget(cell.modelKey());
         SimpleCountTracker tracker = cell.isPartition() ? running.get(cell.key) : null;
         if (lane.forget(cell.key) && tracker != null) {
             running.remove(cell.key, tracker);
@@ -254,13 +387,13 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
 
     private void failCut(PressureCell cell, PressureBand band, String reason, long now) {
         int cap = timerRules.failureFloor(band);
-        int step = model.step(cell.modelKey(), new PressureView(cap, band, true, 0), current(cell));
+        int step = cell.adjuster.step(new PressureView(cap, band, true, 0), current(cell));
         apply(cell, step, reason, now, cap, band);
     }
 
     private PressureCell cell(int channel, String key, ChannelSettings.Scope scope) {
         return cells.computeIfAbsent(channel, k -> new ConcurrentHashMap<>()).computeIfAbsent(key,
-                k -> new PressureCell(channel, key, scope, history));
+                k -> new PressureCell(channel, key, scope, history, roles));
     }
 
     private PressureBand band(PressureCell cell) {
@@ -304,11 +437,11 @@ public final class PressureEngine implements PressureSink, AutoCloseable {
         }
     }
 
-    private static List<UsageModeDetector.Block> blocksForUsageDetector(ReadingTracker readings) {
-        List<BlockSummary> kept = readings.newest(LoadShareScore.OBSERVED_BLOCKS + 1);
+    private static List<UsageModeDetector.Block> blocksForUsageDetector(PressureCell cell) {
+        List<PressureBlock> kept = cell.newestBlocks(BLOCKS_FOR_USAGE_DETECTOR + 1);
         List<UsageModeDetector.Block> out = new ArrayList<>(kept.size());
-        for (int i = Math.max(0, kept.size() - LoadShareScore.OBSERVED_BLOCKS); i < kept.size(); i++) {
-            BlockSummary block = kept.get(i);
+        for (int i = Math.max(0, kept.size() - BLOCKS_FOR_USAGE_DETECTOR); i < kept.size(); i++) {
+            PressureBlock block = kept.get(i);
             double seconds = i == 0 ? Double.NaN : (block.closedAtNanos() - kept.get(i - 1).closedAtNanos()) / 1e9;
             out.add(new UsageModeDetector.Block(block.body(), block.p95(), block.tail(), block.readings(), seconds,
                     seconds > 0 ? block.readings() / seconds : Double.NaN));

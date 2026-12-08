@@ -1,7 +1,14 @@
 package com.palmyralabs.taskmesh.max.pressure;
 
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+
+import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
+import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
+import com.palmyralabs.taskmesh.spi.pressure.PressureDetector;
+import com.palmyralabs.taskmesh.spi.pressure.ReadingTracker;
+import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
 
 final class PressureCell {
 
@@ -9,7 +16,10 @@ final class PressureCell {
     final String key;
     final ChannelSettings.Scope scope;
     final ReadingTracker readings;
+    final PressureDetector detector;
     final UsageModeDetector usage;
+    final PressureAdjuster adjuster;
+    private final RingBuffer<PressureBlock> blocks;
     private final Map<String, Integer> steps = new TreeMap<>();
     private CellState state = CellState.NEW;
     private long lastStepNanos;
@@ -18,19 +28,34 @@ final class PressureCell {
     private double lastTail = Double.NaN;
     private long lastHeldNanos;
     private boolean staleLowApplied;
-    private boolean retired;
     private long silenceAlreadyCut;
 
-    PressureCell(int channel, String key, ChannelSettings.Scope scope, ReadingHistorySettings history) {
+    PressureCell(int channel, String key, ChannelSettings.Scope scope, ReadingHistorySettings history,
+            PressureRoles roles) {
         this.channel = channel;
         this.key = key;
         this.scope = scope;
-        this.readings = new ReadingTracker(history.slowestReadingsKept(), history.blocksKept());
-        this.usage = new CusSrDetector();
+        this.readings = roles.readingTracker();
+        this.detector = roles.detector();
+        this.usage = roles.usageMode();
+        this.adjuster = roles.adjuster();
+        this.blocks = new RingBuffer<>(history.blocksKept());
     }
 
-    String modelKey() {
-        return channel + "/" + key;
+    synchronized void addBlock(PressureBlock block) {
+        blocks.add(block);
+    }
+
+    synchronized PressureBlock latestBlock() {
+        return blocks.newest();
+    }
+
+    synchronized List<PressureBlock> newestBlocks(int count) {
+        return blocks.newest(count);
+    }
+
+    synchronized long closedCount() {
+        return blocks.added();
     }
 
     boolean isPartition() {
@@ -42,11 +67,11 @@ final class PressureCell {
     }
 
     void retire() {
-        retired = true;
+        readings.retire();
     }
 
     boolean isRetired() {
-        return retired;
+        return readings.isRetired();
     }
 
     CellState state() {

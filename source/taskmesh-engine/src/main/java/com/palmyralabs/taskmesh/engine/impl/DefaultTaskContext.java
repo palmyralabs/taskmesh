@@ -139,12 +139,12 @@ class DefaultTaskContext implements TaskContext {
     }
 
     @Override
-    public com.palmyralabs.taskmesh.api.Pressure pressure(int channel) {
+    public com.palmyralabs.taskmesh.api.PressureController pressure(int channel) {
         return pressureSink.bind(taskRef, channel, taskRef.partitionKey());
     }
 
     @Override
-    public com.palmyralabs.taskmesh.api.Pressure pressure(int channel, String partitionKey) {
+    public com.palmyralabs.taskmesh.api.PressureController pressure(int channel, String partitionKey) {
         return pressureSink.bind(taskRef, channel, partitionKey != null ? partitionKey : taskRef.partitionKey());
     }
 }
