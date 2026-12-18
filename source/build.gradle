@@ -7,11 +7,15 @@ buildscript {
     }
     dependencies {
         classpath deps.build.proguard
+        classpath deps.build.spotless
     }
 }
 
 subprojects {
     apply plugin: 'java-library'
+    apply plugin: 'eclipse'
+    apply plugin: 'com.diffplug.spotless'
+    apply from: "${rootDir}/license.gradle"
 
     group = 'com.palmyralabs.taskmesh'
     version = '0.1.0-SNAPSHOT'

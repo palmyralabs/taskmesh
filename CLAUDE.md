@@ -204,9 +204,12 @@ Code must be understandable by reading it: methods, variables, fields and condit
 English (`tasksRunButNoReadings`, `otherUsersAreBusy`, `calmEnoughToGrow`), and a condition worth
 explaining becomes a named method instead of a comment. Applies to every `.java` file, main and test,
 new or edited. Design rationale and history go in `docs/` (or the consumer's planning docs), not in code.
-Format edited files with the Eclipse Java Conventions formatter. Pending work on a piece of code is marked
-with the annotation `@TODO("…")` (`com.palmyralabs.taskmesh.api.TODO`, source retention), never a comment;
-find them all with a search for `@TODO(`.
+The one exception is the proprietary license header (`source/license-header.txt`, terms in
+`LICENSE.md`) at the top of every `.java` file: `./gradlew spotlessApply` adds or updates it,
+`spotlessCheck` fails `build` when one is missing, and Eclipse inserts it into new files through the
+code templates Gradle writes on project refresh (`eclipseCodeTemplates`).
+Format edited files with the Eclipse Java Conventions formatter. Pending work is never marked in code
+(no TODO comments, no marker annotations): record it in the issue tracker or in `docs/`.
 
 ## Docs
 

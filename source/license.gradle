@@ -1,0 +1,50 @@
+def headerTextFile = rootProject.file('license-header.txt')
+
+spotless {
+    java {
+        target 'src/**/*.java'
+        licenseHeaderFile headerTextFile
+    }
+}
+
+def eclipseUiPrefsFile = file('.settings/org.eclipse.jdt.ui.prefs')
+
+def eclipseCodeTemplates = tasks.register('eclipseCodeTemplates') {
+    group = 'ide'
+    description = 'Writes the Eclipse code templates: the license header as the file comment, every other comment template empty.'
+    inputs.file headerTextFile
+    outputs.file eclipseUiPrefsFile
+
+    doLast {
+        def escapeXml = { String text ->
+            text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+        }
+        def template = { String name, String body ->
+            "<template autoinsert=\"false\" context=\"${name}_context\" deleted=\"false\" description=\"\" " +
+                    "enabled=\"true\" id=\"org.eclipse.jdt.ui.text.codetemplates.${name}\" name=\"${name}\">" +
+                    "${escapeXml(body)}</template>"
+        }
+
+        def header = headerTextFile.getText('UTF-8').replace('\r\n', '\n').trim()
+        def emptyCommentTemplates = ['typecomment', 'fieldcomment', 'constructorcomment', 'methodcomment',
+                                     'overridecomment', 'delegatecomment', 'gettercomment', 'settercomment',
+                                     'modulecomment']
+        def templates = [template('filecomment', header)] + emptyCommentTemplates.collect { template(it, '') }
+
+        def prefs = new Properties()
+        if (eclipseUiPrefsFile.exists()) {
+            eclipseUiPrefsFile.withInputStream { prefs.load(it) }
+        }
+        prefs.setProperty('eclipse.preferences.version', '1')
+        prefs.setProperty('org.eclipse.jdt.ui.javadoc', 'true')
+        prefs.setProperty('org.eclipse.jdt.ui.text.custom_code_templates',
+                '<?xml version="1.0" encoding="UTF-8" standalone="no"?><templates>' + templates.join('') + '</templates>')
+
+        eclipseUiPrefsFile.parentFile.mkdirs()
+        eclipseUiPrefsFile.withOutputStream { prefs.store(it, null) }
+    }
+}
+
+eclipse {
+    synchronizationTasks eclipseCodeTemplates
+}

@@ -1,5 +1,5 @@
 def versions = [ spring_boot: '3.5.16', lombok: '1.18.32', slf4j: '2.0.13', junit: '5.10.2',
-	h2: '2.2.224', postgresql: '42.7.3', proguard: '7.5.0' ]
+	h2: '2.2.224', postgresql: '42.7.3', proguard: '7.5.0', spotless: '8.12.0' ]
 
 def boot = [
 	autoconfigure: "org.springframework.boot:spring-boot-autoconfigure:${versions.spring_boot}",
@@ -24,7 +24,8 @@ def jdbc = [
 ]
 
 def build = [
-	proguard: "com.guardsquare:proguard-gradle:${versions.proguard}"
+	proguard: "com.guardsquare:proguard-gradle:${versions.proguard}",
+	spotless: "com.diffplug.spotless:spotless-plugin-gradle:${versions.spotless}"
 ]
 
 ext.deps = [ 'versions': versions, 'boot': boot, 'org': org, 'junit': junit, 'jdbc': jdbc, 'build': build ]
