@@ -34,9 +34,18 @@ import com.palmyralabs.taskmesh.pro.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.pro.repository.TmIncidentRepository;
 import com.palmyralabs.taskmesh.pro.repository.TmNodeRepository;
 import com.palmyralabs.taskmesh.pro.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.api.PressureBands;
+import com.palmyralabs.taskmesh.pressure.PoolLane;
+import com.palmyralabs.taskmesh.pressure.PressureEngine;
+import com.palmyralabs.taskmesh.pressure.starter.PressureEngines;
+import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
+import com.palmyralabs.taskmesh.spi.pressure.PressureDetector;
+import com.palmyralabs.taskmesh.spi.pressure.ReadingTracker;
+import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
 import com.palmyralabs.taskmesh.starter.SingleProviderPayloadProviderFactory;
 import com.palmyralabs.taskmesh.starter.Slf4jMetricsReporter;
 import com.palmyralabs.taskmesh.starter.TaskmeshProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -163,6 +172,24 @@ public class TaskmeshEngineAutoConfiguration {
         return new DefaultFailureClassifier();
     }
 
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "taskmesh.pressure", name = "adjuster")
+    public PoolLane poolLane(TaskmeshProperties properties) {
+        return new PoolLane(properties.getWorkerPoolSize());
+    }
+
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "taskmesh.pressure", name = "adjuster")
+    public PressureEngine pressureEngine(TaskmeshProperties properties, PoolLane lane,
+            NodeInfoProvider nodeInfoProvider, ObjectProvider<PressureBands> bands,
+            ObjectProvider<ReadingTracker> readingTrackers, ObjectProvider<PressureDetector> detectors,
+            ObjectProvider<UsageModeDetector> usageModes, ObjectProvider<PressureAdjuster> adjusters) {
+        return PressureEngines.of(properties, lane, nodeInfoProvider.nodeId(), bands, readingTrackers, detectors,
+                usageModes, adjusters);
+    }
+
     @Bean(destroyMethod = "stop")
     @ConditionalOnMissingBean
     public TaskMeshEngine taskMeshEngine(TaskmeshProperties properties, NodeInfoProvider nodeInfoProvider,
@@ -172,8 +199,12 @@ public class TaskmeshEngineAutoConfiguration {
             AuditEventSink auditEventSink, IncidentStore incidentStore, MetricsReporter metricsReporter,
             PayloadProviderFactory payloadProviderFactory, FailureClassifier failureClassifier,
             @Qualifier("taskmeshTransactionTemplate") TransactionTemplate transactionTemplate, RetryPolicy retryPolicy,
-            org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.ClaimCheck> claimCheck,
-            org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PressureSink> pressureSink) {
+            ObjectProvider<com.palmyralabs.taskmesh.api.ClaimCheck> claimCheck, ObjectProvider<PoolLane> poolLane,
+            ObjectProvider<PressureEngine> pressureEngine,
+            ObjectProvider<com.palmyralabs.taskmesh.api.PressureSink> pressureSink) {
+        PoolLane lane = poolLane.getIfAvailable();
+        PressureEngine pressure = lane == null ? null : pressureEngine.getIfAvailable();
+        boolean steered = pressure != null;
         TaskMeshEngine engine = TaskMeshEngine.builder()
                 .transactionRunner(new SpringTransactionRunner(transactionTemplate)).nodeInfoProvider(nodeInfoProvider)
                 .processors(processors).claimStrategy(claimStrategy).taskLedger(taskLedger)
@@ -182,6 +213,7 @@ public class TaskmeshEngineAutoConfiguration {
                 .metricsReporter(metricsReporter).failureClassifier(failureClassifier)
                 .payloadProviderFactory(payloadProviderFactory)
                 .schedulingConfig(SchedulingConfig.builder().workerPoolSize(properties.getWorkerPoolSize())
+                        .initialPoolSize(steered ? properties.getInitialPoolSize() : 0)
                         .batchSize(properties.getBatchSize()).queryIntervalSeconds(properties.getQueryIntervalSeconds())
                         .renewIntervalMillis(properties.renewIntervalMillis())
                         .shutdownWaitSeconds(properties.getShutdownWaitSeconds())
@@ -189,8 +221,15 @@ public class TaskmeshEngineAutoConfiguration {
                         .pollMinMillis(properties.getPollMinMillis()).pollMaxMillis(properties.getPollMaxMillis())
                         .build())
                 .claimCheck(claimCheck.getIfAvailable(() -> com.palmyralabs.taskmesh.api.ClaimCheck.NONE), retryPolicy)
-                .pressureSink(pressureSink.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureSink.NONE))
+                .pressureSink(steered ? pressure
+                        : pressureSink.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureSink.NONE))
                 .build();
+        if (steered) {
+            lane.bindPool(engine::currentPoolSize, engine::activeTaskCount, engine::adjustPoolSize);
+            if (properties.isEnabled()) {
+                pressure.start();
+            }
+        }
         if (properties.isEnabled()) {
             engine.start();
         } else {

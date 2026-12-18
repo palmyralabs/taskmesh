@@ -14,12 +14,13 @@ import java.util.function.Predicate;
 import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.engine.ExecutionLane;
 import com.palmyralabs.taskmesh.max.PartitionedTaskLedger;
-import com.palmyralabs.taskmesh.max.pressure.CountListener;
+import com.palmyralabs.taskmesh.pressure.CountListener;
+import com.palmyralabs.taskmesh.pressure.SteeredLane;
 
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public final class PartitionedLane implements ExecutionLane, com.palmyralabs.taskmesh.max.pressure.SteeredLane {
+public final class PartitionedLane implements ExecutionLane, SteeredLane {
 
     public static final int INITIAL_ALLOTMENT = 4;
     public static final double COLD_TASK_SECONDS = 3.0;

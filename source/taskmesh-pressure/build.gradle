@@ -1,0 +1,13 @@
+configurations.testRuntimeClasspath {
+    exclude group: 'org.slf4j', module: 'slf4j-simple'
+}
+
+dependencies {
+    api project(':taskmesh-api')
+    api project(':taskmesh-spi')
+    api project(':taskmesh-spring-boot-starter')
+
+    testImplementation project(':taskmesh-standard')
+    testImplementation project(':taskmesh-premium')
+    testImplementation 'org.springframework.boot:spring-boot-starter-test:3.3.4'
+}

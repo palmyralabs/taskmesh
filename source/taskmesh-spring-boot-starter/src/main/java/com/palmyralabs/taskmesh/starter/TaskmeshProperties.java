@@ -73,6 +73,8 @@ public class TaskmeshProperties {
         private ReadingHistory readingHistory = new ReadingHistory();
         private TimerRules timerRules = new TimerRules();
         private java.util.Map<Integer, Channel> channels = new java.util.TreeMap<>();
+        private String courtesySchedule = "";
+        private String courtesyZone = "";
     }
 
     @Getter

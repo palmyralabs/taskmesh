@@ -34,6 +34,8 @@ import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmIncidentRepository;
 import com.palmyralabs.taskmesh.max.repository.TmNodeRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.pressure.PressureEngine;
+import com.palmyralabs.taskmesh.pressure.starter.PressureEngines;
 import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
 import com.palmyralabs.taskmesh.spi.pressure.PressureDetector;
 import com.palmyralabs.taskmesh.spi.pressure.ReadingTracker;
@@ -195,7 +197,7 @@ public class TaskmeshEngineAutoConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "taskmesh", name = "queue-mode", havingValue = "PARTITIONED", matchIfMissing = true)
-    public com.palmyralabs.taskmesh.max.pressure.PressureEngine pressureEngine(TaskmeshProperties properties,
+    public PressureEngine pressureEngine(TaskmeshProperties properties,
             com.palmyralabs.taskmesh.max.lane.PartitionedLane lane, NodeInfoProvider nodeInfoProvider,
             @Qualifier("claimStrategy") ClaimStrategy claimStrategy,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.PressureBands> bands,
@@ -204,13 +206,8 @@ public class TaskmeshEngineAutoConfiguration {
             org.springframework.beans.factory.ObjectProvider<PressureDetector> detectors,
             org.springframework.beans.factory.ObjectProvider<UsageModeDetector> usageModes,
             org.springframework.beans.factory.ObjectProvider<PressureAdjuster> adjusters) {
-        var engine = com.palmyralabs.taskmesh.max.pressure.PressureEngine.builder()
-                .readingHistory(ProfileFactories.readingHistorySettings(properties))
-                .timerRules(ProfileFactories.timerRuleSettings(properties))
-                .channels(ProfileFactories.channelSettings(properties)).lane(lane).nodeId(nodeInfoProvider.nodeId())
-                .readingTrackers(readingTrackers::getObject).detectors(detectors::getObject)
-                .usageModes(usageModes::getObject).adjusters(adjusters::getObject).build();
-        engine.setBands(bands.getIfAvailable(() -> com.palmyralabs.taskmesh.api.PressureBands.NONE));
+        var engine = PressureEngines.of(properties, lane, nodeInfoProvider.nodeId(), bands, readingTrackers, detectors,
+                usageModes, adjusters);
         heartbeat.ifAvailable(h -> engine.setLiveNodes(h::liveNodes));
         if (claimStrategy instanceof PartitionedTaskLedger ledger) {
             engine.setHeld(ledger::heldPartitionKeys);
@@ -230,10 +227,9 @@ public class TaskmeshEngineAutoConfiguration {
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.max.lane.PartitionedLane> laneProvider,
             RetryPolicy retryPolicy,
             org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.api.ClaimCheck> claimCheck,
-            org.springframework.beans.factory.ObjectProvider<com.palmyralabs.taskmesh.max.pressure.PressureEngine> pressureEngine) {
+            org.springframework.beans.factory.ObjectProvider<PressureEngine> pressureEngine) {
         com.palmyralabs.taskmesh.max.lane.PartitionedLane lane = laneProvider.getIfAvailable();
-        com.palmyralabs.taskmesh.max.pressure.PressureEngine pressure = lane == null ? null
-                : pressureEngine.getIfAvailable();
+        PressureEngine pressure = lane == null ? null : pressureEngine.getIfAvailable();
         com.palmyralabs.taskmesh.api.PressureSink sink = pressure != null ? pressure
                 : com.palmyralabs.taskmesh.api.PressureSink.NONE;
         TaskMeshEngine engine = TaskMeshEngine.builder().executionLane(lane)

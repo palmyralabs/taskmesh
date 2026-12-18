@@ -1,4 +1,2 @@
 com.palmyralabs.taskmesh.max.starter.TaskmeshJpaAutoConfiguration
-com.palmyralabs.taskmesh.max.starter.PressureTrackerAutoConfiguration
-com.palmyralabs.taskmesh.max.starter.PressureRolesAutoConfiguration
 com.palmyralabs.taskmesh.max.starter.TaskmeshEngineAutoConfiguration

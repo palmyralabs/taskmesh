@@ -16,13 +16,11 @@ import com.palmyralabs.taskmesh.max.JpaHeartbeatStrategy;
 import com.palmyralabs.taskmesh.max.JpaHistoryWriter;
 import com.palmyralabs.taskmesh.max.NoopBacklogPromoter;
 import com.palmyralabs.taskmesh.max.PartitionedTaskLedger;
-import com.palmyralabs.taskmesh.max.pressure.ChannelSettings;
-import com.palmyralabs.taskmesh.max.pressure.ReadingHistorySettings;
-import com.palmyralabs.taskmesh.max.pressure.TimerRuleSettings;
 import com.palmyralabs.taskmesh.max.repository.TmAttemptHistoryRepository;
 import com.palmyralabs.taskmesh.max.repository.TmHistoryEventRepository;
 import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
 import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.pressure.starter.PressureSettings;
 import com.palmyralabs.taskmesh.starter.TaskmeshProperties;
 import com.palmyralabs.taskmesh.starter.WorkloadProfile;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -135,55 +133,8 @@ final class ProfileFactories {
         var lane = new com.palmyralabs.taskmesh.max.lane.PartitionedLane((PartitionedTaskLedger) claimStrategy,
                 properties.getQueueCapacity(), properties.getWorkerPoolSize(), properties.getPollMinMillis(), pollMax,
                 partition.getMinAllotment(), partition.getInitialAllotment(), nodeInfoProvider.nodeId());
-        lane.setCycleSeconds(timerRuleSettings(properties).tickSeconds());
+        lane.setCycleSeconds(PressureSettings.timerRules(properties).tickSeconds());
         return lane;
-    }
-
-    static ReadingHistorySettings readingHistorySettings(TaskmeshProperties properties) {
-        var set = properties.getPressure().getReadingHistory();
-        var defaults = ReadingHistorySettings.defaults();
-        return new ReadingHistorySettings(orDefault(set.getBlockSeconds(), defaults.blockSeconds()),
-                orDefault(set.getMinReadingsPerBlock(), defaults.minReadingsPerBlock()),
-                orDefault(set.getSlowestReadingsKept(), defaults.slowestReadingsKept()),
-                orDefault(set.getBlocksKept(), defaults.blocksKept()),
-                orDefault(set.getStaleAfterSeconds(), defaults.staleAfterSeconds()));
-    }
-
-    static TimerRuleSettings timerRuleSettings(TaskmeshProperties properties) {
-        var set = properties.getPressure().getTimerRules();
-        var defaults = TimerRuleSettings.defaults();
-        return new TimerRuleSettings(orDefault(set.getTickSeconds(), defaults.tickSeconds()),
-                orDefault(set.getSilentAfterSeconds(), defaults.silentAfterSeconds()),
-                orDefault(set.getForgetAfterMinutes(), defaults.forgetAfterMinutes()),
-                orDefault(set.getFailingShare(), defaults.failingShare()),
-                orDefault(set.getFailureCountsAsHighTimes(), defaults.failureCountsAsHighTimes()));
-    }
-
-    static ChannelSettings channelSettings(TaskmeshProperties properties) {
-        var declared = properties.getPressure().getChannels();
-        if (declared.isEmpty()) {
-            return ChannelSettings.defaults();
-        }
-        java.util.Map<Integer, ChannelSettings.Channel> channels = new java.util.TreeMap<>();
-        declared.forEach((number, channel) -> {
-            if (channel.getBand() == null || channel.getBand().isBlank()) {
-                throw new IllegalArgumentException(
-                        "taskmesh.pressure.channels." + number + ".band is required (low-high)");
-            }
-            var scope = ChannelSettings.Scope.valueOf((channel.getScope() == null ? "PARTITION" : channel.getScope())
-                    .trim().toUpperCase(java.util.Locale.ROOT));
-            channels.put(number, new ChannelSettings.Channel(scope,
-                    com.palmyralabs.taskmesh.api.PressureBand.parse(channel.getBand())));
-        });
-        return new ChannelSettings(channels);
-    }
-
-    private static int orDefault(Integer set, int defaultValue) {
-        return set == null ? defaultValue : set;
-    }
-
-    private static double orDefault(Double set, double defaultValue) {
-        return set == null ? defaultValue : set;
     }
 
     static final int THROTTLED_TICK_SECONDS = 2;

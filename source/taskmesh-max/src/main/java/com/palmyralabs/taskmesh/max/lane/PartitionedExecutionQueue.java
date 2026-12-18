@@ -17,7 +17,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
-import com.palmyralabs.taskmesh.max.pressure.CountListener;
+import com.palmyralabs.taskmesh.pressure.CountListener;
 
 final class PartitionedExecutionQueue extends AbstractQueue<Runnable> implements BlockingQueue<Runnable> {
 

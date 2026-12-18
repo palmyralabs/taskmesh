@@ -1,0 +1,3 @@
+com.palmyralabs.taskmesh.pressure.starter.PressureTrackerAutoConfiguration
+com.palmyralabs.taskmesh.pressure.starter.BasicPressureAutoConfiguration
+com.palmyralabs.taskmesh.pressure.starter.PressureRolesAutoConfiguration
