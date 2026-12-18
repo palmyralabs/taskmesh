@@ -1,4 +1,4 @@
-def versions = [ spring_boot: '3.3.4', lombok: '1.18.32', slf4j: '2.0.13', junit: '5.10.2',
+def versions = [ spring_boot: '3.5.16', lombok: '1.18.32', slf4j: '2.0.13', junit: '5.10.2',
 	h2: '2.2.224', postgresql: '42.7.3', proguard: '7.5.0' ]
 
 def boot = [
