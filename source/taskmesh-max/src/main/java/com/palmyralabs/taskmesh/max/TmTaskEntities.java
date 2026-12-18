@@ -1,8 +1,8 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.TaskStatus;
-import com.palmyralabs.taskmesh.max.entity.TmInFlightEntity;
-import com.palmyralabs.taskmesh.max.entity.TmTaskEntity;
+import com.palmyralabs.taskmesh.max.jpa.entity.TaskStatus;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmInFlightEntity;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmTaskEntity;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
 

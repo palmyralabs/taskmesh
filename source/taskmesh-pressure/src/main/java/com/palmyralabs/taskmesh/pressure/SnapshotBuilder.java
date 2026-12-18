@@ -1,6 +1,7 @@
 package com.palmyralabs.taskmesh.pressure;
 
 import com.palmyralabs.taskmesh.api.PressureBand;
+import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshot;
 import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
 import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;
 

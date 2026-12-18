@@ -1,3 +1,15 @@
+import proguard.gradle.ProGuardTask
+
+buildscript {
+    apply from: "${rootDir}/deps.gradle"
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath deps.build.proguard
+    }
+}
+
 subprojects {
     apply plugin: 'java-library'
 
@@ -15,17 +27,17 @@ subprojects {
     }
 
     dependencies {
-        compileOnly 'org.projectlombok:lombok:1.18.32'
-        annotationProcessor 'org.projectlombok:lombok:1.18.32'
-        testCompileOnly 'org.projectlombok:lombok:1.18.32'
-        testAnnotationProcessor 'org.projectlombok:lombok:1.18.32'
+        compileOnly deps.org.lombok
+        annotationProcessor deps.org.lombok
+        testCompileOnly deps.org.lombok
+        testAnnotationProcessor deps.org.lombok
 
-        api 'org.slf4j:slf4j-api:2.0.13'
+        api deps.org.slf4j.api
 
-        testImplementation platform('org.junit:junit-bom:5.10.2')
-        testImplementation 'org.junit.jupiter:junit-jupiter'
-        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-        testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.13'
+        testImplementation platform(deps.junit.bom)
+        testImplementation deps.junit.jupiter
+        testRuntimeOnly deps.junit.launcher
+        testRuntimeOnly deps.org.slf4j.simple
     }
 
     // Stress work — throughput, load, soak, chaos, large-scale — is measurement, not verification:
@@ -66,7 +78,7 @@ subprojects {
     // note in CLAUDE.md for what H2 cannot catch.
     if (project.hasProperty('pg')) {
         dependencies {
-            testRuntimeOnly 'org.postgresql:postgresql:42.7.3'
+            testRuntimeOnly deps.jdbc.postgresql
         }
         def db = ['taskmesh-simple': 'tm_simple', 'taskmesh-pro': 'tm_pro', 'taskmesh-max': 'tm_max'][project.name]
         if (db != null) {
@@ -107,6 +119,97 @@ subprojects {
                 systemProperty 'taskmesh.engine.backlogInterval', (project.findProperty('engineBacklogInterval') ?: '1')
                 maxHeapSize = '4g'
                 jvmArgs '-XX:+UseParallelGC'
+            }
+        }
+    }
+}
+
+if (project.hasProperty('obfuscate')) {
+
+    def shippedModules = ['taskmesh-api', 'taskmesh-spi', 'taskmesh-engine', 'taskmesh-pressure',
+                          'taskmesh-standard', 'taskmesh-premium', 'taskmesh-max',
+                          'taskmesh-spring-boot-starter']
+
+    shippedModules.each { moduleName -> project(":$moduleName").pluginManager.apply('maven-publish') }
+
+    gradle.projectsEvaluated {
+        def obfuscatedClassesRoot = layout.buildDirectory.dir('obf').get().asFile
+
+        def dependencyJars = files()
+        shippedModules.each { moduleName ->
+            def shippedProject = project(":$moduleName")
+            dependencyJars = dependencyJars + shippedProject.configurations.compileClasspath +
+                    shippedProject.configurations.runtimeClasspath
+        }
+        def externalDependencyJars = dependencyJars.filter { jar ->
+            !jar.absolutePath.replace('\\', '/').contains('/taskmesh-')
+        }
+
+        def jdk21Home = project(':taskmesh-max').tasks.named('compileJava').get()
+                .javaCompiler.get().metadata.installationPath.asFile
+
+        def obfuscateTask = tasks.register('obfuscateReleaseClasses', ProGuardTask) {
+            outputs.cacheIf { false }
+            shippedModules.each { moduleName ->
+                dependsOn project(":$moduleName").tasks.named('classes')
+            }
+
+            shippedModules.each { moduleName ->
+                def shippedProject = project(":$moduleName")
+                injars shippedProject.layout.buildDirectory.dir('classes/java/main').get().asFile
+                if (shippedProject.file('src/main/resources').exists()) {
+                    injars shippedProject.layout.buildDirectory.dir('resources/main').get().asFile
+                }
+                outjars new File(obfuscatedClassesRoot, "${moduleName}-obf")
+            }
+
+            externalDependencyJars.files.each { jar -> libraryjars jar }
+
+            ['java.base', 'java.sql', 'java.naming', 'java.management', 'java.desktop',
+             'java.instrument', 'java.xml', 'java.logging', 'jdk.unsupported'].each { jmod ->
+                libraryjars(['filter': '!module-info.class'], new File(jdk21Home, "jmods/${jmod}.jmod"))
+            }
+
+            configuration rootProject.file('proguard/taskmesh-keep.pro')
+            printmapping new File(obfuscatedClassesRoot, 'mapping.txt')
+        }
+
+        shippedModules.each { moduleName ->
+            def shippedProject = project(":$moduleName")
+            def moduleObfuscatedDir = new File(obfuscatedClassesRoot, "${moduleName}-obf")
+            def moduleObfuscatedJar = new File(obfuscatedClassesRoot, "${moduleName}.jar")
+            def jarTask = shippedProject.tasks.named('jar')
+
+            def repackTask = shippedProject.tasks.register('repackObfuscatedJar', Jar) {
+                dependsOn obfuscateTask
+                from moduleObfuscatedDir
+                destinationDirectory = obfuscatedClassesRoot
+                archiveFileName = "${moduleName}.jar"
+                includeEmptyDirs = true
+                duplicatesStrategy = DuplicatesStrategy.INCLUDE
+            }
+
+            def replaceTask = shippedProject.tasks.register('replaceWithObfuscatedJar', Copy) {
+                dependsOn repackTask, jarTask
+                from moduleObfuscatedJar
+                into jarTask.get().archiveFile.get().asFile.parentFile
+                rename { jarTask.get().archiveFileName.get() }
+                duplicatesStrategy = DuplicatesStrategy.INCLUDE
+            }
+
+            jarTask.configure { finalizedBy replaceTask }
+
+            shippedProject.publishing {
+                publications {
+                    maven(MavenPublication) { from shippedProject.components.java }
+                }
+            }
+            shippedProject.tasks.matching { task ->
+                task instanceof AbstractPublishToMaven ||
+                        task.name == 'generateMetadataFileForMavenPublication' ||
+                        task.name == 'generatePomFileForMavenPublication'
+            }.configureEach {
+                dependsOn replaceTask
             }
         }
     }

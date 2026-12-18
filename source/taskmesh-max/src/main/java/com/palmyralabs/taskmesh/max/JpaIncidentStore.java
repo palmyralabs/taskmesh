@@ -1,7 +1,7 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.TmIncidentEntity;
-import com.palmyralabs.taskmesh.max.repository.TmIncidentRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmIncidentEntity;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmIncidentRepository;
 
 import com.palmyralabs.taskmesh.api.Incident;
 import com.palmyralabs.taskmesh.api.IncidentStore;

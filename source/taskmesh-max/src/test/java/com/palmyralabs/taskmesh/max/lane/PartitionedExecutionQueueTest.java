@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.pressure.CountListener;
+import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 class PartitionedExecutionQueueTest {
 

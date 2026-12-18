@@ -16,7 +16,7 @@ import javax.sql.DataSource;
 import java.util.Properties;
 
 @AutoConfiguration
-@EnableJpaRepositories(basePackages = "com.palmyralabs.taskmesh.max.repository", entityManagerFactoryRef = "taskmeshEntityManagerFactory", transactionManagerRef = "taskmeshTransactionManager")
+@EnableJpaRepositories(basePackages = "com.palmyralabs.taskmesh.max.jpa.repository", entityManagerFactoryRef = "taskmeshEntityManagerFactory", transactionManagerRef = "taskmeshTransactionManager")
 public class TaskmeshJpaAutoConfiguration {
 
     @Bean
@@ -26,7 +26,7 @@ public class TaskmeshJpaAutoConfiguration {
             @Value("${spring.jpa.show-sql:false}") boolean showSql) {
         LocalContainerEntityManagerFactoryBean emf = new LocalContainerEntityManagerFactoryBean();
         emf.setDataSource(dataSource);
-        emf.setPackagesToScan("com.palmyralabs.taskmesh.max.entity");
+        emf.setPackagesToScan("com.palmyralabs.taskmesh.max.jpa.entity");
         emf.setPersistenceUnitName("taskmesh");
         emf.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         Properties jpaProps = new Properties();

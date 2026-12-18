@@ -1,9 +1,9 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.TmControlFlagEntity;
-import com.palmyralabs.taskmesh.max.entity.TmNodeEntity;
-import com.palmyralabs.taskmesh.max.repository.TmControlFlagRepository;
-import com.palmyralabs.taskmesh.max.repository.TmNodeRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmControlFlagEntity;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmNodeEntity;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmControlFlagRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmNodeRepository;
 
 import com.palmyralabs.taskmesh.api.NodeInfoProvider;
 import com.palmyralabs.taskmesh.api.PauseController;

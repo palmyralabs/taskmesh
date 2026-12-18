@@ -1,8 +1,8 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.TmAttemptHistoryEntity;
-import com.palmyralabs.taskmesh.max.entity.TmAttemptHistoryId;
-import com.palmyralabs.taskmesh.max.repository.TmAttemptHistoryRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmAttemptHistoryEntity;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmAttemptHistoryId;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmAttemptHistoryRepository;
 
 import com.palmyralabs.taskmesh.api.HistoryEvent;
 import com.palmyralabs.taskmesh.api.HistoryEventType;

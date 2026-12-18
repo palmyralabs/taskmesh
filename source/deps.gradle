@@ -1,0 +1,30 @@
+def versions = [ spring_boot: '3.3.4', lombok: '1.18.32', slf4j: '2.0.13', junit: '5.10.2',
+	h2: '2.2.224', postgresql: '42.7.3', proguard: '7.5.0' ]
+
+def boot = [
+	autoconfigure: "org.springframework.boot:spring-boot-autoconfigure:${versions.spring_boot}",
+	data_jpa: "org.springframework.boot:spring-boot-starter-data-jpa:${versions.spring_boot}",
+	test: "org.springframework.boot:spring-boot-starter-test:${versions.spring_boot}"
+]
+
+def org = [
+	lombok: "org.projectlombok:lombok:${versions.lombok}",
+	slf4j: [ api: "org.slf4j:slf4j-api:${versions.slf4j}", simple: "org.slf4j:slf4j-simple:${versions.slf4j}" ]
+]
+
+def junit = [
+	bom: "org.junit:junit-bom:${versions.junit}",
+	jupiter: 'org.junit.jupiter:junit-jupiter',
+	launcher: 'org.junit.platform:junit-platform-launcher'
+]
+
+def jdbc = [
+	h2: "com.h2database:h2:${versions.h2}",
+	postgresql: "org.postgresql:postgresql:${versions.postgresql}"
+]
+
+def build = [
+	proguard: "com.guardsquare:proguard-gradle:${versions.proguard}"
+]
+
+ext.deps = [ 'versions': versions, 'boot': boot, 'org': org, 'junit': junit, 'jdbc': jdbc, 'build': build ]

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
+
 final class PartitionRates {
 
     static final long EXHAUSTED_SECONDS = 5;

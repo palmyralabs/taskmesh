@@ -1,10 +1,10 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.PartitionedTaskId;
-import com.palmyralabs.taskmesh.max.entity.TaskId;
-import com.palmyralabs.taskmesh.max.entity.TmTaskEntity;
-import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
-import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.PartitionedTaskId;
+import com.palmyralabs.taskmesh.max.jpa.entity.TaskId;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmTaskEntity;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmInFlightRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 import com.palmyralabs.taskmesh.api.BacklogPromoter;
 import com.palmyralabs.taskmesh.api.TaskRef;

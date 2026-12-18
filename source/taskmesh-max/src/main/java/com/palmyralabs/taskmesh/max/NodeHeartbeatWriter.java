@@ -6,8 +6,8 @@ import java.time.Instant;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import com.palmyralabs.taskmesh.api.NodeInfoProvider;
-import com.palmyralabs.taskmesh.max.entity.TmNodeEntity;
-import com.palmyralabs.taskmesh.max.repository.TmNodeRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.TmNodeEntity;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmNodeRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

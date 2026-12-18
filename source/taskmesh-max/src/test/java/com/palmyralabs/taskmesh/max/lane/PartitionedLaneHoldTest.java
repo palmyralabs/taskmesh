@@ -12,6 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 class PartitionedLaneHoldTest {
 

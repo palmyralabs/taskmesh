@@ -9,8 +9,8 @@ configurations.testRuntimeClasspath {
 dependencies {
     testImplementation project(':taskmesh-spring-boot-starter')
     testImplementation project(':taskmesh-simple')
-    testImplementation 'org.springframework.boot:spring-boot-starter-test:3.3.4'
-    testRuntimeOnly 'com.h2database:h2:2.2.224'
+    testImplementation deps.boot.test
+    testRuntimeOnly deps.jdbc.h2
 }
 
 // The large-scale soak test runs ~600 worker threads and 50k tasks in in-memory H2.

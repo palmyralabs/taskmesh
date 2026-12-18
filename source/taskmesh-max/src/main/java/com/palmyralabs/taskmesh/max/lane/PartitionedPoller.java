@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Predicate;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 import lombok.extern.slf4j.Slf4j;
 

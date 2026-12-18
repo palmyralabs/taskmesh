@@ -3,6 +3,7 @@ package com.palmyralabs.taskmesh.max.lane;
 import java.util.ArrayDeque;
 
 import com.palmyralabs.taskmesh.pressure.CountListener;
+import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 final class Partition {
 

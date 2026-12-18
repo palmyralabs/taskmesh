@@ -18,8 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.palmyralabs.taskmesh.api.ClaimOutcome;
 import com.palmyralabs.taskmesh.api.ReleaseRequest;
 import com.palmyralabs.taskmesh.api.TaskRef;
-import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
-import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmInFlightRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 @DataJpaTest
 class PartitionedTaskLedgerDrainTest {

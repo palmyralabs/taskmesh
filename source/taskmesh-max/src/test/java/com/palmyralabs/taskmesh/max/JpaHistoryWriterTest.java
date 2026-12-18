@@ -1,6 +1,6 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.repository.TmHistoryEventRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmHistoryEventRepository;
 
 import com.palmyralabs.taskmesh.api.HistoryEvent;
 import com.palmyralabs.taskmesh.api.HistoryEventType;

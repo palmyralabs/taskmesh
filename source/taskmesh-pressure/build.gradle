@@ -9,5 +9,5 @@ dependencies {
 
     testImplementation project(':taskmesh-standard')
     testImplementation project(':taskmesh-premium')
-    testImplementation 'org.springframework.boot:spring-boot-starter-test:3.3.4'
+    testImplementation deps.boot.test
 }

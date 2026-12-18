@@ -1,9 +1,9 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.PartitionedTaskId;
-import com.palmyralabs.taskmesh.max.entity.TaskId;
-import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
-import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.PartitionedTaskId;
+import com.palmyralabs.taskmesh.max.jpa.entity.TaskId;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmInFlightRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 import com.palmyralabs.taskmesh.api.ReleaseRequest;
 import com.palmyralabs.taskmesh.api.TaskRef;
@@ -146,7 +146,7 @@ class JpaBacklogPromoterTest {
         promoter.promote("T", Instant.now(), 10);
 
         var hot = inFlightRepository.findById(new TaskId("T", "guard-1")).orElseThrow();
-        assertEquals(com.palmyralabs.taskmesh.max.entity.TaskStatus.CLAIMED, hot.getStatus(),
+        assertEquals(com.palmyralabs.taskmesh.max.jpa.entity.TaskStatus.CLAIMED, hot.getStatus(),
                 "promotion must leave a claimed task alone, not reset it to unclaimed");
         assertEquals("node-1", hot.getNodeId(), "and must not take the claim away from its owner");
     }

@@ -27,6 +27,7 @@ import com.palmyralabs.taskmesh.api.PressureBand;
 import com.palmyralabs.taskmesh.api.ReadingType;
 import com.palmyralabs.taskmesh.premium.CusSrDetector;
 import com.palmyralabs.taskmesh.premium.PremiumAdjusters;
+import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshot;
 import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
 import com.palmyralabs.taskmesh.spi.pressure.PressureView;
 import com.palmyralabs.taskmesh.spi.pressure.UsageModeDetector;

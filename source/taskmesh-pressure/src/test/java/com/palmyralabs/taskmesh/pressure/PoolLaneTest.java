@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.palmyralabs.taskmesh.api.ReadingType;
 import com.palmyralabs.taskmesh.pressure.basic.StepperAdjuster;
+import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshot;
 
 class PoolLaneTest {
 

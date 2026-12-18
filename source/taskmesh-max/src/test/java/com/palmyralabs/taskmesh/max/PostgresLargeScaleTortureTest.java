@@ -1,8 +1,8 @@
 package com.palmyralabs.taskmesh.max;
 
-import com.palmyralabs.taskmesh.max.entity.TaskStatus;
-import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
-import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.TaskStatus;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmInFlightRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 import com.palmyralabs.taskmesh.api.ClaimOutcome;
 import com.palmyralabs.taskmesh.api.ReleaseOutcome;

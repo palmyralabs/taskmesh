@@ -22,6 +22,8 @@ import com.palmyralabs.taskmesh.api.PressureBands;
 import com.palmyralabs.taskmesh.api.PressureSink;
 import com.palmyralabs.taskmesh.api.ReadingType;
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshot;
+import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshotView;
 import com.palmyralabs.taskmesh.spi.pressure.BlockReadings;
 import com.palmyralabs.taskmesh.spi.pressure.PressureAdjuster;
 import com.palmyralabs.taskmesh.spi.pressure.PressureBlock;
@@ -36,7 +38,7 @@ import org.slf4j.LoggerFactory;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public final class PressureEngine implements PressureSink, AutoCloseable {
+public final class PressureEngine implements PressureSink, AutoCloseable, PressureSnapshotView {
 
     public static final String NODE_KEY = "*";
     static final String MODEL_LOGGER = "PRESSURE_MODEL";

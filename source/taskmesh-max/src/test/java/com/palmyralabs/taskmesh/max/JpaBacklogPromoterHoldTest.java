@@ -17,10 +17,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.palmyralabs.taskmesh.api.PartitionHoldFilter;
 import com.palmyralabs.taskmesh.api.TaskRef;
-import com.palmyralabs.taskmesh.max.entity.PartitionedTaskId;
-import com.palmyralabs.taskmesh.max.entity.TaskId;
-import com.palmyralabs.taskmesh.max.repository.TmInFlightRepository;
-import com.palmyralabs.taskmesh.max.repository.TmTaskRepository;
+import com.palmyralabs.taskmesh.max.jpa.entity.PartitionedTaskId;
+import com.palmyralabs.taskmesh.max.jpa.entity.TaskId;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmInFlightRepository;
+import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 @DataJpaTest
 class JpaBacklogPromoterHoldTest {
