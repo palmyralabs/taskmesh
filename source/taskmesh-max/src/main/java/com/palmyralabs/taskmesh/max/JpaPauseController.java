@@ -7,6 +7,10 @@ import com.palmyralabs.taskmesh.max.jpa.repository.TmNodeRepository;
 
 import com.palmyralabs.taskmesh.api.NodeInfoProvider;
 import com.palmyralabs.taskmesh.api.PauseController;
+import com.palmyralabs.taskmesh.api.RateLimitedLog;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
+
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 import java.util.concurrent.Executors;
@@ -14,7 +18,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 public class JpaPauseController implements PauseController {
+
+    private final RateLimitedLog refreshFailures = new RateLimitedLog(log);
 
     private final TmControlFlagRepository controlFlagRepository;
     private final TmNodeRepository nodeRepository;
@@ -45,7 +52,8 @@ public class JpaPauseController implements PauseController {
         }
         refresh();
         long millis = pollInterval.toMillis();
-        scheduler.scheduleWithFixedDelay(this::refresh, millis, millis, TimeUnit.MILLISECONDS);
+        scheduler.scheduleWithFixedDelay(this::refreshKeepingLastStateOnFailure, millis, millis,
+                TimeUnit.MILLISECONDS);
     }
 
     @Override
@@ -62,10 +70,27 @@ public class JpaPauseController implements PauseController {
         });
     }
 
+    private void refreshKeepingLastStateOnFailure() {
+        try {
+            refresh();
+        } catch (RuntimeException e) {
+            refreshFailures.warn("pause flags could not be read on node {}; keeping the last known state",
+                    nodeInfoProvider.nodeId(), e);
+        }
+    }
+
     private void refresh() {
-        clusterPauseRequested = currentControlFlagRow().isPauseRequested();
-        nodePauseRequested = nodeRepository != null
+        boolean cluster = currentControlFlagRow().isPauseRequested();
+        boolean node = nodeRepository != null
                 && nodeRepository.findById(nodeInfoProvider.nodeId()).map(TmNodeEntity::isPaused).orElse(false);
+        if (cluster != clusterPauseRequested) {
+            log.info("cluster {} seen on node {}", cluster ? "pause" : "resume", nodeInfoProvider.nodeId());
+        }
+        if (node != nodePauseRequested) {
+            log.info("node {} {}", nodeInfoProvider.nodeId(), node ? "paused" : "resumed");
+        }
+        clusterPauseRequested = cluster;
+        nodePauseRequested = node;
     }
 
     @Override
@@ -79,6 +104,7 @@ public class JpaPauseController implements PauseController {
         row.setPauseRequested(true);
         controlFlagRepository.save(row);
         clusterPauseRequested = true;
+        log.info("cluster pause requested on node {}", nodeInfoProvider.nodeId());
     }
 
     @Override
@@ -87,5 +113,6 @@ public class JpaPauseController implements PauseController {
         row.setPauseRequested(false);
         controlFlagRepository.save(row);
         clusterPauseRequested = false;
+        log.info("cluster resume requested on node {}", nodeInfoProvider.nodeId());
     }
 }

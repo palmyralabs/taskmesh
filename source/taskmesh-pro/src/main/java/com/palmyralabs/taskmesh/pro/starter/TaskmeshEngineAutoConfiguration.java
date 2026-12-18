@@ -58,6 +58,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
+
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
@@ -67,7 +69,7 @@ import java.util.List;
 @EnableConfigurationProperties(TaskmeshProperties.class)
 @ConditionalOnBean(TmTaskRepository.class)
 @EnableScheduling
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 public class TaskmeshEngineAutoConfiguration {
 
     @Bean

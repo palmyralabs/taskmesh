@@ -14,11 +14,12 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Predicate;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 final class PartitionedPoller {
 
     static final int DEDICATED_QUERIES = 4;

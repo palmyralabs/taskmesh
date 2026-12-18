@@ -1,9 +1,10 @@
 package com.palmyralabs.taskmesh.max;
 
 import com.palmyralabs.taskmesh.api.PartitionHoldFilter;
+import com.palmyralabs.taskmesh.api.RateLimitedLog;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
+
 import java.util.Set;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import com.palmyralabs.taskmesh.max.jpa.entity.PartitionedTaskId;
 import com.palmyralabs.taskmesh.max.jpa.entity.TaskId;
 import com.palmyralabs.taskmesh.max.jpa.entity.TaskStatus;
@@ -23,6 +24,7 @@ import com.palmyralabs.taskmesh.api.RetryPolicy;
 import com.palmyralabs.taskmesh.api.TaskRef;
 import com.palmyralabs.taskmesh.engine.AbstractTaskLedger;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,6 +35,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 @RequiredArgsConstructor
 public class PartitionedTaskLedger extends AbstractTaskLedger {
 
@@ -48,7 +51,7 @@ public class PartitionedTaskLedger extends AbstractTaskLedger {
     private final Duration affinityWindow;
     private final Duration claimTimeout;
     private final Duration reservationWindow;
-    private static final Logger log = LoggerFactory.getLogger(PartitionedTaskLedger.class);
+    private final RateLimitedLog holdFilterFailures = new RateLimitedLog(log);
 
     private volatile PartitionHoldFilter holdFilter = PartitionHoldFilter.NONE;
 
@@ -95,7 +98,7 @@ public class PartitionedTaskLedger extends AbstractTaskLedger {
                 }
             }
         } catch (RuntimeException e) {
-            log.warn("PartitionHoldFilter failed; treating nothing as held", e);
+            holdFilterFailures.warn("partition hold check failed; treating nothing as held", e);
             return TmInFlightRepository.NOTHING_HELD;
         }
         return pairs.isEmpty() ? TmInFlightRepository.NOTHING_HELD : pairs;
@@ -114,7 +117,7 @@ public class PartitionedTaskLedger extends AbstractTaskLedger {
                 }
             }
         } catch (RuntimeException e) {
-            log.warn("PartitionHoldFilter failed; treating nothing as held", e);
+            holdFilterFailures.warn("partition hold check failed; treating nothing as held", e);
             return Set.of();
         }
         return keys;
@@ -126,7 +129,7 @@ public class PartitionedTaskLedger extends AbstractTaskLedger {
             return filter.hasExclusions(taskRef.taskType())
                     && filter.excludedPartitionKeys(taskRef.taskType()).contains(taskRef.partitionKey());
         } catch (RuntimeException e) {
-            log.warn("PartitionHoldFilter failed for {}; treating it as not held", taskRef, e);
+            holdFilterFailures.warn("partition hold check failed for {}; treating it as not held", taskRef, e);
             return false;
         }
     }

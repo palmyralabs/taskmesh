@@ -5,7 +5,9 @@ import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
 import com.palmyralabs.taskmesh.api.BacklogPromoter;
 import com.palmyralabs.taskmesh.api.PartitionHoldFilter;
+import com.palmyralabs.taskmesh.api.RateLimitedLog;
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -17,8 +19,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 public class JpaBacklogPromoter implements BacklogPromoter {
+
+    private final RateLimitedLog holdFilterFailures = new RateLimitedLog(log);
 
     private final TmTaskRepository taskRepository;
     private final TmInFlightRepository inFlightRepository;
@@ -92,7 +96,7 @@ public class JpaBacklogPromoter implements BacklogPromoter {
             PartitionHoldFilter filter = holdFilter;
             held = filter.hasExclusions(taskType) ? filter.excludedPartitionKeys(taskType) : Set.of();
         } catch (RuntimeException e) {
-            log.warn("PartitionHoldFilter failed for {}; skipping this promotion cycle", taskType, e);
+            holdFilterFailures.warn("partition hold check failed for {}; skipping this promotion cycle", taskType, e);
             return 0;
         }
         Instant now = rawNow.truncatedTo(ChronoUnit.MICROS);

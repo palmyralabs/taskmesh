@@ -2,12 +2,12 @@ package com.palmyralabs.taskmesh.engine.impl;
 
 import com.palmyralabs.taskmesh.api.ErrorLogger;
 import com.palmyralabs.taskmesh.api.TaskRef;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j(topic = TaskmeshLoggers.TASK)
 class DefaultErrorLogger implements ErrorLogger {
-
-    private static final Logger LOG = LoggerFactory.getLogger(DefaultErrorLogger.class);
 
     private final TaskRef taskRef;
 
@@ -17,6 +17,6 @@ class DefaultErrorLogger implements ErrorLogger {
 
     @Override
     public void log(String itemId, String message) {
-        LOG.warn("{} item={}: {}", taskRef, itemId, message);
+        log.warn("{} item={}: {}", taskRef, itemId, message);
     }
 }

@@ -6,13 +6,14 @@ import java.time.Instant;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import com.palmyralabs.taskmesh.api.NodeInfoProvider;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.max.jpa.entity.TmNodeEntity;
 import com.palmyralabs.taskmesh.max.jpa.repository.TmNodeRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.CLUSTER)
 @RequiredArgsConstructor
 public class NodeHeartbeatWriter {
 
@@ -37,7 +38,7 @@ public class NodeHeartbeatWriter {
         repository.save(node);
         int live = (int) Math.max(1, repository.countLive(now.minus(LIVE_WINDOW)));
         if (live != liveNodes) {
-            log.info("live nodes {} -> {}", liveNodes, live);
+            log.info("live nodes {} -> {}, seen from node {}", liveNodes, live, nodeId);
         }
         liveNodes = live;
     }

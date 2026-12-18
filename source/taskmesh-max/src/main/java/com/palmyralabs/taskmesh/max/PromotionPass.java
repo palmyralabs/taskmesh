@@ -15,9 +15,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.palmyralabs.taskmesh.max.jpa.entity.TmTaskEntity;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.max.jpa.repository.TmTaskRepository;
 
-@lombok.extern.slf4j.Slf4j
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 final class PromotionPass {
 
     static final int COMMIT_CHUNK = 512;

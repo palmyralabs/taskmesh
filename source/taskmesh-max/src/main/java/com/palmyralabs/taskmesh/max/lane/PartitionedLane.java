@@ -12,6 +12,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.engine.ExecutionLane;
 import com.palmyralabs.taskmesh.max.PartitionedTaskLedger;
 import com.palmyralabs.taskmesh.pressure.CountListener;
@@ -21,7 +22,7 @@ import com.palmyralabs.taskmesh.spi.max.lane.PartitionSnapshot;
 
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.PRESSURE)
 public final class PartitionedLane implements ExecutionLane, SteeredLane, PartitionLaneView {
 
     public static final int INITIAL_ALLOTMENT = 4;
@@ -187,7 +188,7 @@ public final class PartitionedLane implements ExecutionLane, SteeredLane, Partit
         int next = queue.applyCycle(Map.of(), c, before, maxPool);
         if (resize != null && next != before) {
             resize.accept(next);
-            log.info("taskmesh partitioned pool {} -> {} on node {} (ceiling {})", before, next, nodeId,
+            log.debug("partitioned pool {} -> {} on node {} (ceiling {})", before, next, nodeId,
                     c == Integer.MAX_VALUE ? "none" : c);
         }
     }

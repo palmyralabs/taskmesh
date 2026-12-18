@@ -1,10 +1,12 @@
 package com.palmyralabs.taskmesh.engine.impl;
 
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
+
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.TimeUnit;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 final class PollCadence {
 
     static final long MIN_POLL_MILLIS = 1_000;
@@ -62,7 +64,7 @@ final class PollCadence {
         delay = Math.max(minDelayMillis, Math.min(maxDelayMillis, delay));
 
         if (delay >= lastLoggedDelayMillis * 2 || delay * 2 <= lastLoggedDelayMillis) {
-            log.info("taskmesh poll cadence {}ms -> {}ms on node {} (drain {} tasks/s, regular queue {})",
+            log.debug("poll cadence {}ms -> {}ms on node {} (drain {} tasks/s, regular queue {})",
                     lastLoggedDelayMillis, delay, nodeId, Math.round(drainRatePerSecond), regularCapacity);
             lastLoggedDelayMillis = delay;
         }

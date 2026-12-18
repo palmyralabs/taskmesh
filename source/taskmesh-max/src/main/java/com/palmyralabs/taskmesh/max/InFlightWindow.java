@@ -1,8 +1,10 @@
 package com.palmyralabs.taskmesh.max;
 
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
+
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 final class InFlightWindow {
 
     static final double LOW_HORIZON_SECONDS = 10.0;
@@ -113,7 +115,7 @@ final class InFlightWindow {
         widening = 0.85 * widening + 0.15 * next;
 
         if (widening >= loggedWidening * 1.5 || widening * 1.5 <= loggedWidening) {
-            log.info("taskmesh in-flight widening {} -> {} on node {} (level {}, refill gap {} cycles, window {}..{})",
+            log.debug("in-flight widening {} -> {} on node {} (level {}, refill gap {} cycles, window {}..{})",
                     String.format("%.2f", loggedWidening), String.format("%.2f", widening), nodeId, level,
                     String.format("%.1f", refillGap), low, high);
             loggedWidening = widening;

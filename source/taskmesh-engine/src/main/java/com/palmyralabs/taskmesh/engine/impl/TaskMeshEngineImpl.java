@@ -24,12 +24,14 @@ import com.palmyralabs.taskmesh.api.NodeInfoProvider;
 import com.palmyralabs.taskmesh.api.PauseController;
 import com.palmyralabs.taskmesh.api.PayloadProviderFactory;
 import com.palmyralabs.taskmesh.api.ProcessorRegistry;
+import com.palmyralabs.taskmesh.api.RateLimitedLog;
 import com.palmyralabs.taskmesh.api.ReleaseOutcome;
 import com.palmyralabs.taskmesh.api.ReleaseRequest;
 import com.palmyralabs.taskmesh.api.RetryPolicy;
 import com.palmyralabs.taskmesh.api.TaskLedger;
 import com.palmyralabs.taskmesh.api.TaskProcessor;
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.api.TransactionRunner;
 import com.palmyralabs.taskmesh.api.TerminalOutcome;
 import com.palmyralabs.taskmesh.api.TerminalDisposition;
@@ -53,8 +55,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.ENGINE)
 public class TaskMeshEngineImpl implements TaskMeshEngine {
+
+    private final TaskOutcomeLog outcomes = new TaskOutcomeLog();
+    private final RateLimitedLog cycleFailures = new RateLimitedLog(log);
 
     private final NodeInfoProvider nodeInfoProvider;
     private final ProcessorRegistry processorRegistry;
@@ -262,8 +267,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
                 workerPool.setCorePoolSize(bounded);
                 workerPool.setMaximumPoolSize(bounded);
             }
-            log.info("taskmesh engine worker pool resized {} -> {}, nodeId={}", current, bounded,
-                    nodeInfoProvider.nodeId());
+            log.debug("worker pool resized {} -> {} on node {}", current, bounded, nodeInfoProvider.nodeId());
         }
     }
 
@@ -358,8 +362,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
                 return null;
             });
         } catch (DuplicateEnqueueException e) {
-            log.debug("Bulk enqueue of {} tasks lost a race on {}; re-doing them one by one", taskRefs.size(),
-                    e.getMessage());
+            outcomes.bulkEnqueueRaceLost(taskRefs.size(), e.getMessage());
             taskRefs.forEach(this::persist);
         }
     }
@@ -373,7 +376,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
                 return null;
             });
         } catch (DuplicateEnqueueException e) {
-            log.debug("Concurrent enqueue of {} lost the race; the other caller's rows stand", taskRef);
+            outcomes.enqueueRaceLost(taskRef);
         }
         offerToPriorityLane(taskRef);
     }
@@ -395,7 +398,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
         }
         if (!pushed) {
             inFlightSet.remove(taskRef);
-            log.warn("{} priorityArray full — falling back to poller pickup", taskRef);
+            outcomes.priorityLaneFull(taskRef);
         }
     }
 
@@ -422,10 +425,10 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
             try {
                 task.run();
             } catch (Exception e) {
-                log.error("taskmesh {} cycle failed on node {}; the schedule continues and will retry next cycle", what,
-                        nodeInfoProvider.nodeId(), e);
+                cycleFailures.error("{} cycle failed on node {}; the schedule continues and will retry next cycle",
+                        what, nodeInfoProvider.nodeId(), e);
             } catch (Error e) {
-                log.error("taskmesh {} cycle hit a JVM-level error on node {}; the schedule is being abandoned", what,
+                log.error("{} cycle hit a JVM error on node {}; this schedule has stopped", what,
                         nodeInfoProvider.nodeId(), e);
                 throw e;
             }
@@ -533,10 +536,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
     }
 
     private void terminatedAtClaim(TaskRef taskRef, AttemptCounters counters) {
-        log.warn(
-                "Task {} terminated at claim: retry budget exhausted with no reported outcome "
-                        + "(attempt {}, retry {}) — the previous execution's node died or lost its lease",
-                taskRef, counters.attemptCount(), counters.retryCount());
+        outcomes.terminatedAtClaim(taskRef, counters);
         incidentStore.open(new Incident(taskRef, RETRY_BUDGET_EXHAUSTED,
                 "Retry budget exhausted with no reported outcome — the previous execution's node "
                         + "lost its lease or died without releasing",
@@ -546,6 +546,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
     }
 
     private void noProcessor(TaskRef taskRef, AttemptCounters counters) {
+        outcomes.noProcessor(taskRef);
         incidentStore.open(new Incident(taskRef, "NO_PROCESSOR",
                 "No TaskProcessor registered for task type '" + taskRef.taskType() + "'", Instant.now()));
         claimStrategy.release(taskRef, ReleaseRequest.failedTerminal("NO_PROCESSOR", "No TaskProcessor registered"));
@@ -610,7 +611,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
             ClaimVerdict verdict = check.check(ctx);
             return verdict == null ? ClaimVerdict.CONTINUE : verdict;
         } catch (RuntimeException e) {
-            log.warn("ClaimCheck failed for {}; running it", ctx.taskRef(), e);
+            outcomes.claimCheckFailed(ctx.taskRef(), e);
             return ClaimVerdict.CONTINUE;
         }
     }
@@ -634,7 +635,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
             Instant asked = check.nextRetryAt(ctx);
             return asked != null && asked.isAfter(floor) ? asked : floor;
         } catch (RuntimeException e) {
-            log.warn("ClaimCheck.nextRetryAt failed for {}; holding it until {}", ctx.taskRef(), floor, e);
+            outcomes.holdTimeFailed(ctx.taskRef(), floor, e);
             return floor;
         }
     }
@@ -658,6 +659,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
     }
 
     private void ownershipLost(TaskRef taskRef, AttemptCounters counters, String detail) {
+        outcomes.ownershipLost(taskRef, detail);
         history(taskRef, counters, HistoryEventType.OWNERSHIP_LOST, detail);
     }
 
@@ -672,6 +674,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
                 processor, ctx);
         history(taskRef, counters, HistoryEventType.FAILED, "PROCESSOR_ERROR");
         metricsReporter.taskFailed(taskRef.taskType(), "PROCESSOR_ERROR");
+        outcomes.failedTerminally(taskRef, "PROCESSOR_ERROR");
     }
 
     private void history(TaskRef taskRef, AttemptCounters counters, HistoryEventType type, String detail) {
@@ -687,7 +690,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
                 return null;
             });
         } catch (DuplicateEnqueueException e) {
-            log.debug("Concurrent enqueue of {} lost the race; the other caller's rows stand", taskRef);
+            outcomes.enqueueRaceLost(taskRef);
         }
     }
 
@@ -740,7 +743,8 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
         try {
             historyWriter.record(event);
         } catch (Exception e) {
-            log.error("HistoryWriter failed to record {} for {}", event.type(), event.taskRef(), e);
+            log.error("attempt history could not record {} for {}; that attempt is missing from the history",
+                    event.type(), event.taskRef(), e);
         }
     }
 
@@ -757,8 +761,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
         if (shutdownRequested || pauseController.isPauseRequested()) {
             return true;
         }
-        log.warn("Task {} asked to yield ({}) but the engine is neither stopping nor paused; " + "treated as a retry",
-                taskRef, interrupted.getMessage());
+        outcomes.yieldRefused(taskRef, interrupted.getMessage());
         return false;
     }
 
@@ -803,6 +806,7 @@ public class TaskMeshEngineImpl implements TaskMeshEngine {
         incidentStore.open(new Incident(taskRef, reasonCode, summarize(failure), Instant.now()));
         history(taskRef, counters, HistoryEventType.FAILED, reasonCode);
         metricsReporter.taskFailed(taskRef.taskType(), reasonCode);
+        outcomes.failedTerminally(taskRef, reasonCode);
     }
 
     private static String summarize(Throwable failure) {

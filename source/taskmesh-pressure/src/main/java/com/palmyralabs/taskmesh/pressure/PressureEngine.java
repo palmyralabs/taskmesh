@@ -20,8 +20,10 @@ import java.util.function.Supplier;
 import com.palmyralabs.taskmesh.api.PressureBand;
 import com.palmyralabs.taskmesh.api.PressureBands;
 import com.palmyralabs.taskmesh.api.PressureSink;
+import com.palmyralabs.taskmesh.api.RateLimitedLog;
 import com.palmyralabs.taskmesh.api.ReadingType;
 import com.palmyralabs.taskmesh.api.TaskRef;
+import com.palmyralabs.taskmesh.api.TaskmeshLoggers;
 import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshot;
 import com.palmyralabs.taskmesh.spi.max.pressure.PressureSnapshotView;
 import com.palmyralabs.taskmesh.spi.pressure.BlockReadings;
@@ -37,14 +39,16 @@ import org.slf4j.LoggerFactory;
 
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
+@Slf4j(topic = TaskmeshLoggers.PRESSURE)
 public final class PressureEngine implements PressureSink, AutoCloseable, PressureSnapshotView {
 
     public static final String NODE_KEY = "*";
-    static final String MODEL_LOGGER = "PRESSURE_MODEL";
+    static final String MODEL_LOGGER = TaskmeshLoggers.PRESSURE_MODEL;
     static final String MODEL_FORMAT = "v1";
     static final int BLOCKS_FOR_USAGE_DETECTOR = 6;
     private static final Logger MODEL = LoggerFactory.getLogger(MODEL_LOGGER);
+
+    private final RateLimitedLog tickFailures = new RateLimitedLog(log);
 
     private final ReadingHistorySettings history;
     private final TimerRuleSettings timerRules;
@@ -194,22 +198,23 @@ public final class PressureEngine implements PressureSink, AutoCloseable, Pressu
             try {
                 tick(clock.getAsLong());
             } catch (RuntimeException e) {
-                log.warn("pressure tick failed", e);
+                tickFailures.warn("pressure tick failed on node {}", nodeId, e);
             }
         }, tick, tick, TimeUnit.SECONDS);
-        log.info("taskmesh pressure engine on node {}: channels {}, block {} s, {} slowest readings kept", nodeId,
-                channels.channels(), history.blockSeconds(), history.slowestReadingsKept());
+        log.info("pressure feedback started on node {} for channels {}", nodeId, channels.channels());
+        log.debug("pressure blocks of {} s, {} slowest readings kept", history.blockSeconds(),
+                history.slowestReadingsKept());
         logRoles();
     }
 
     private void logRoles() {
         List<PressureRoles.Chosen> chosen = roles.chosen();
-        String line = "taskmesh pressure roles: "
+        String line = "pressure roles: "
                 + String.join(", ", chosen.stream().map(PressureRoles.Chosen::describe).toList());
         if (chosen.stream().anyMatch(PressureRoles.Chosen::noOp)) {
             log.warn("{} (a no-op role leaves pressure feedback without effect)", line);
         } else {
-            log.info(line);
+            log.debug(line);
         }
     }
 
@@ -296,7 +301,9 @@ public final class PressureEngine implements PressureSink, AutoCloseable, Pressu
     private void onBlock(PressureCell cell, PressureBlock block, PressureBand band, Set<String> heldNow, long now) {
         List<UsageModeDetector.Block> recent = blocksForUsageDetector(cell);
         if (!recent.isEmpty()) {
+            UsageModeDetector.Mode before = cell.usage.mode();
             cell.usage.add(recent, band, liveNodes());
+            reportModeChange(cell, before, cell.usage.mode());
         }
         if (cell.isPartition() && heldNow.contains(cell.key)) {
             cell.enter(CellState.HELD);
@@ -319,6 +326,18 @@ public final class PressureEngine implements PressureSink, AutoCloseable, Pressu
             cell.countStep("refused");
         }
         traceModel(cell, block, band, reason, step, before);
+    }
+
+    private void reportModeChange(PressureCell cell, UsageModeDetector.Mode before, UsageModeDetector.Mode after) {
+        if (before == after) {
+            return;
+        }
+        if (cell.isNode()) {
+            log.info("node {} channel {}: usage mode {} -> {}", nodeId, cell.channel, before, after);
+            return;
+        }
+        log.info("partition {} channel {}: usage mode {} -> {} on node {}", cell.key, cell.channel, before, after,
+                nodeId);
     }
 
     private void traceModel(PressureCell cell, PressureBlock block, PressureBand band, String rule, int step,
@@ -382,7 +401,7 @@ public final class PressureEngine implements PressureSink, AutoCloseable, Pressu
             return;
         }
         cell.recordStep(step, reason, now);
-        log.trace("pressure {}/{} {} {} {} -> {} (body {}, tail {}, band {})", cell.channel, cell.key, reason,
+        log.debug("pressure {}/{} {} {} {} -> {} (body {}, tail {}, band {})", cell.channel, cell.key, reason,
                 cell.isNode() ? "ceiling" : "allotment", before,
                 cell.isNode() ? nodeCeiling.describe() : String.valueOf(lane.allotment(cell.key)), Math.round(newest),
                 Double.isNaN(cell.lastTail()) ? "-" : String.valueOf(Math.round(cell.lastTail())), band);
